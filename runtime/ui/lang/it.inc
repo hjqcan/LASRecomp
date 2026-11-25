@@ -2172,3 +2172,8 @@
 {"This seed picked your look. Commit to it!", "Il tuo aspetto l'ha scelto questo seed. Tienitelo!"},
 {"shared", "condivisa"},
 {"Marin is an item in the pool, and the desert is blocked without her.", "Marin è un oggetto del pool, e senza di lei il deserto è bloccato."},
+{"The old LAS Recomp app is still in Applications", "La vecchia app LAS Recomp è ancora in Applicazioni"},
+{"ReAwakening replaces it. Your saves and settings are shared, so nothing is lost.", "ReAwakening la sostituisce. Salvataggi e impostazioni sono condivisi, quindi non si perde nulla."},
+{"Move to Trash", "Sposta nel Cestino"},
+{"Keep it", "Tienila"},
+{"The old app couldn't be moved to the Trash. You can drag it there from Applications.", "Non è stato possibile spostare la vecchia app nel Cestino. Puoi trascinarla lì da Applicazioni."},

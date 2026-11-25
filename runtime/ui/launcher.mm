@@ -176,6 +176,7 @@ extern "C" const char *larecomp_version(void) { return LARECOMP_VERSION; }  // (
 #include "update_notes.h"  // tag_rank, tag_label; the update dialog's changelog
 #include "update.h"
 #include "sparkle.h"
+#include "old_app.h"
 
 static std::string g_update_tag;   // a newer release's tag (g_update_lock)
 static std::string g_update_json;  // the releases list it came from (the dialog's changelog)
@@ -860,6 +861,41 @@ static void onedrive_keep(void) {
     fprintf(stderr, "[launcher] %s warning: kept here\n", g_onedrive_name);
 }
 
+// ------------------------------------------------------------------ macOS: the app's old copy (runtime/ui/old_app.h)
+// A LAS Recomp.app left in Applications after the rename (the new DMG doesn't replace it): Move to Trash or Keep it,
+// asked once (settings.old_app_asked). Both use the same data folder, so nothing is lost. Same corner as the
+// OneDrive warning. LARECOMP_OLD_APP_DIR=<folder> (test): look there.
+static std::string g_notice;  // (notice_popup, below)
+static std::string g_old_app;
+static int g_old_app_state = -1;  // -1: not checked yet, 0: nothing to ask, 1: asking
+static void old_app_card(float s, float w) {
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.03f, 0.04f, 0.05f, 0.86f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 14 * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * s, 18 * s));
+    ImGui::BeginChild("##oldapp", ImVec2(w, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY,
+                      ImGuiWindowFlags_NavFlattened);
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(ImVec4(1, 0.72f, 0.4f, 1), "!  %s", L("The old LAS Recomp app is still in Applications"));
+    ImGui::TextColored(ImVec4(0.86f, 0.85f, 0.80f, 1), "%s",
+                       L("ReAwakening replaces it. Your saves and settings are shared, so nothing is lost."));
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0, 4 * s));
+    int r = 0;
+    if (ImGui::Button(L("Move to Trash"))) r = 1;
+    ImGui::SameLine();
+    if (ImGui::Button(L("Keep it"))) r = 2;
+    ImGui::EndChild();
+    if (!r) return;
+    if (r == 1 && !old_app_trash(g_old_app))
+        g_notice = L("The old app couldn't be moved to the Trash. You can drag it there from Applications.");
+    if (r == 2) fprintf(stderr, "[launcher] old app %s: kept\n", g_old_app.c_str());
+    g_settings.old_app_asked = true;
+    settings_save();
+    g_old_app_state = 0;
+}
+
 
 
 // ------------------------------------------------------------------ the user's own Nintendo fonts (not shipped)
@@ -1051,7 +1087,6 @@ static float g_menu_gap = 0.35f;  // space under each item, in line heights
 static bool g_tip_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:tip)
 // Something the player should know before playing (iPhone: the data folder offloaded to iCloud), in the menus' look
 // with an OK - it was a system alert (user 2026-11-11). Main thread.
-static std::string g_notice;
 static void notice_popup(float s) {
     float sc = s * 720.0f / 1080.0f;
     if (!g_notice.empty() && !ImGui::IsPopupOpen("##notice")) ImGui::OpenPopup("##notice");
@@ -2618,6 +2653,11 @@ extern "C" void launcher_run(const char *root) {
         fprintf(stderr, "[launcher] delete %.1f GB: %s -> %s\n", gb, ok ? "ok" : "refused", status.c_str());
         if (!status.empty()) { g_bg = 0; page = SETUP; }
     }
+    if (g_old_app_state < 0) {  // (once per launch, as the OneDrive check)
+        g_old_app = g_settings.old_app_asked ? "" : old_app_find();
+        g_old_app_state = !g_old_app.empty();
+        if (g_old_app_state) fprintf(stderr, "[launcher] old app found: %s\n", g_old_app.c_str());
+    }
     if (g_onedrive < 0) {  // (once per launch: a "Title screen" reboot keeps it)
         if (PLAT_IOS) fprintf(stderr, "[launcher] data folder shown as: %s\n", data_root_shown().c_str());
         const char *t = getenv("LARECOMP_TEST_ONEDRIVE");
@@ -3411,6 +3451,10 @@ extern "C" void launcher_run(const char *root) {
                 int r = onedrive_notice(s, w, status.empty());
                 if (r == 1) onedrive_keep();
                 else if (r == 2) choose_data_folder();
+            } else if (g_old_app_state > 0) {
+                float w = fminf(ds.x * 0.42f, 560 * s);
+                ImGui::SetCursorPos(ImVec2(ds.x - w - fmaxf(60 * s, safe_r + 30 * s), 60 * s + safe_t));
+                old_app_card(s, w);
             }
             if (const char *f = getenv("LARECOMP_LAUNCHER_FONT")) {  // (test) which typeface this window shows
                 const char *b = strrchr(f, '/');

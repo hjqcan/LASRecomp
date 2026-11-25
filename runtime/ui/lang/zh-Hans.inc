@@ -2172,3 +2172,8 @@
 {"This seed picked your look. Commit to it!", "你的外观由这个种子决定。就这样吧！"},
 {"shared", "共用"},
 {"Marin is an item in the pool, and the desert is blocked without her.", "玛林是道具池中的道具，没有她就进不了沙漠。"},
+{"The old LAS Recomp app is still in Applications", "旧的 LAS Recomp 应用仍在“应用程序”中"},
+{"ReAwakening replaces it. Your saves and settings are shared, so nothing is lost.", "ReAwakening 将取代它。存档和设置是共用的，不会丢失任何内容。"},
+{"Move to Trash", "移到废纸篓"},
+{"Keep it", "保留"},
+{"The old app couldn't be moved to the Trash. You can drag it there from Applications.", "无法将旧应用移到废纸篓。你可以从“应用程序”中将它拖到废纸篓。"},

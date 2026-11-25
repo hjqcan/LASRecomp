@@ -2172,3 +2172,8 @@
 {"This seed picked your look. Commit to it!", "이 시드가 외형을 정했습니다. 받아들이세요!"},
 {"shared", "공용"},
 {"Marin is an item in the pool, and the desert is blocked without her.", "마린이 풀의 아이템이 되며, 마린이 없으면 사막에 갈 수 없습니다."},
+{"The old LAS Recomp app is still in Applications", "이전 LAS Recomp 앱이 아직 응용 프로그램에 있습니다"},
+{"ReAwakening replaces it. Your saves and settings are shared, so nothing is lost.", "ReAwakening이 이 앱을 대신합니다. 세이브와 설정은 공유되므로 잃는 것은 없습니다."},
+{"Move to Trash", "휴지통으로 이동"},
+{"Keep it", "유지"},
+{"The old app couldn't be moved to the Trash. You can drag it there from Applications.", "이전 앱을 휴지통으로 옮기지 못했습니다. 응용 프로그램에서 휴지통으로 드래그할 수 있습니다."},

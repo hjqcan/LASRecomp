@@ -2172,3 +2172,8 @@
 {"This seed picked your look. Commit to it!", "見た目はこのシードが決めました。これで行きましょう！"},
 {"shared", "共有"},
 {"Marin is an item in the pool, and the desert is blocked without her.", "マリンがアイテムプールのアイテムになり、マリンがいないと砂漠に入れません。"},
+{"The old LAS Recomp app is still in Applications", "古い LAS Recomp アプリがアプリケーションフォルダに残っています"},
+{"ReAwakening replaces it. Your saves and settings are shared, so nothing is lost.", "ReAwakening がこれに代わります。セーブデータと設定は共有されているので、何も失われません。"},
+{"Move to Trash", "ゴミ箱に入れる"},
+{"Keep it", "残す"},
+{"The old app couldn't be moved to the Trash. You can drag it there from Applications.", "古いアプリをゴミ箱に入れられませんでした。アプリケーションフォルダからゴミ箱へドラッグできます。"},

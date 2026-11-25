@@ -2172,3 +2172,8 @@
 {"This seed picked your look. Commit to it!", "Этот сид выбрал вам внешний вид. Смиритесь!"},
 {"shared", "общий"},
 {"Marin is an item in the pool, and the desert is blocked without her.", "Марин — предмет в общем пуле, без нее путь в пустыню закрыт."},
+{"The old LAS Recomp app is still in Applications", "Старое приложение LAS Recomp всё ещё в «Программах»"},
+{"ReAwakening replaces it. Your saves and settings are shared, so nothing is lost.", "ReAwakening заменяет его. Сохранения и настройки общие, ничего не потеряется."},
+{"Move to Trash", "Переместить в Корзину"},
+{"Keep it", "Оставить"},
+{"The old app couldn't be moved to the Trash. You can drag it there from Applications.", "Не удалось переместить старое приложение в Корзину. Его можно перетащить туда из «Программ»."},
