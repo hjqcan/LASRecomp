@@ -394,10 +394,53 @@ static void prune_logs(const char *dir) {
     free(logs);
 }
 
+// Started by RecompLauncher: it keeps our stderr (a pipe) as its own game output file, which players send with their
+// reports, and its crash report looks for lasrecomp.log next to the exe. The log takes stderr as for a GUI launch, and
+// a thread copies each new line of it into the launcher's stream. Following the file (rather than a pipe in front of
+// it) keeps every line in the log even when the process dies before the copy; a relaunched game (plat_exec) writes
+// the same file while this process waits, so its lines reach the stream too.
+static HANDLE g_tee_out = INVALID_HANDLE_VALUE, g_tee_log = INVALID_HANDLE_VALUE;
+static SRWLOCK g_tee_lock = SRWLOCK_INIT;
+
+// Copy what the log has that the stream hasn't yet. wait: false from a crash (the copying thread may be the one that
+// crashed, holding the lock).
+static void log_tee_drain(bool wait) {
+    if (g_tee_log == INVALID_HANDLE_VALUE) return;
+    fflush(stderr);
+    if (wait) AcquireSRWLockExclusive(&g_tee_lock);
+    else if (!TryAcquireSRWLockExclusive(&g_tee_lock)) return;
+    char buf[16384];
+    DWORD r, w;
+    while (ReadFile(g_tee_log, buf, sizeof buf, &r, NULL) && r)
+        for (char *p = buf; r; p += w, r -= w)
+            if (!WriteFile(g_tee_out, p, r, &w, NULL) || !w) goto done;  // (the launcher went away: the log has it all)
+done:
+    ReleaseSRWLockExclusive(&g_tee_lock);
+}
+
+static DWORD WINAPI log_tee_thread(void *arg) {
+    (void)arg;
+    for (;;) {
+        log_tee_drain(true);
+        Sleep(50);
+    }
+    return 0;
+}
+
+static void log_tee_start(HANDLE out) {
+    g_tee_log = CreateFileA(g_log_path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (g_tee_log == INVALID_HANDLE_VALUE) { CloseHandle(out); return; }
+    g_tee_out = out;
+    HANDLE t = CreateThread(NULL, 0, log_tee_thread, NULL, 0, NULL);
+    if (t) CloseHandle(t);
+}
+
 // NTFS can give the newest session both names, keeping lasrecomp.log current even after a crash. On filesystems
 // without hard links, copy on exit instead. The unique session header identifies who owns the latest report;
 // creation times can collide for simultaneous launches. The startup mutex also covers this replacement.
 static void publish_log(void) {
+    log_tee_drain(true);
     if (!g_log_path[0] || !lock_logs()) return;
     fflush(stdout); fflush(stderr);
     HANDLE latest = CreateFileA(g_log_latest, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -450,12 +493,18 @@ bool plat_cli_write(const char *s, size_t n) {
 bool plat_cli_tty(void) { return g_cli_console && (g_log_path[0] || g_cli_attached); }
 
 static void log_to_file_without_console(void) {
-    // An inherited pipe/file (tools, terminal) is already somewhere useful. Only the GUI launch needs redirecting.
+    // An inherited pipe/file (tools, terminal) is already somewhere useful. Only the GUI launch needs redirecting,
+    // and RecompLauncher's, which gets the log's lines as well (log_tee_drain).
     // A relaunched game must still join its GUI session and publish its fallback copy on exit.
-    const char *inherited = getenv("LASRECOMP_LOG_FILE");
-    bool fresh = !inherited || !*inherited;
-    HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
-    if (fresh && !g_cli && err && err != INVALID_HANDLE_VALUE && GetFileType(err) != FILE_TYPE_UNKNOWN) return;
+    const char *inherited = getenv("LASRECOMP_LOG_FILE"), *rl = getenv("RECOMPLAUNCHER");
+    bool fresh = !inherited || !*inherited, launcher = rl && *rl && strcmp(rl, "0");
+    HANDLE err = GetStdHandle(STD_ERROR_HANDLE), tee = INVALID_HANDLE_VALUE;
+    if (fresh && !g_cli && err && err != INVALID_HANDLE_VALUE && GetFileType(err) != FILE_TYPE_UNKNOWN) {
+        if (!launcher) return;
+        // (before freopen below closes the inherited handle)
+        if (!DuplicateHandle(GetCurrentProcess(), err, GetCurrentProcess(), &tee, 0, FALSE, DUPLICATE_SAME_ACCESS))
+            return;
+    }
     char dir[MAX_PATH];
     DWORD n = GetModuleFileNameA(NULL, dir, sizeof dir);
     if (!n || n >= sizeof dir) return;
@@ -523,6 +572,7 @@ static void log_to_file_without_console(void) {
     }
     atexit(publish_log);
     ReleaseMutex(g_log_mutex);
+    if (tee != INVALID_HANDLE_VALUE) log_tee_start(tee);
 }
 
 // The recompiled game code is built for x86-64-v3 (Makefile GENARCH: AVX2, FMA, BMI2): say so instead of crashing
@@ -542,6 +592,7 @@ static void require_cpu(void) {
 // Fatal error (rt_fatal_trace): what happened in plain words (runtime/crash_explain.c) in a message box, when there is
 // no console; the technical lines stay in the log.
 void plat_fatal_notice(void) {
+    log_tee_drain(false);
     publish_log();
     char text[1600];
     rt_crash_explain(text, sizeof text, g_log_path);
@@ -677,6 +728,7 @@ void plat_exec(char *const argv[]) {
     DWORD code = 1;
     if (!GetExitCodeProcess(pi.hProcess, &code)) code = 1;
     CloseHandle(pi.hProcess);
+    log_tee_drain(true);
     ExitProcess(code);
 }
 
@@ -844,12 +896,41 @@ int plat_proc_wait(PlatProc p, bool block) {
 // not redirects) are ordinary files and folders. w: a \\?\ path in a 32768-wide buffer, len its length; attr and
 // tag: its FindFirstFile attributes and reparse tag.
 static bool cloud_placeholder(DWORD tag) { return (tag & 0xFFFF0FFF) == 0x9000001A; }  // IO_REPARSE_TAG_CLOUD(_1.._F)
+// A read-only file's name removed without clearing the attribute: a hard link's attributes are its file's, and the
+// data folder's game files are hard links to the player's own (runtime/romfs_build.c) - clearing it there made their
+// files writable. Windows 10 1809 and later; false elsewhere (the caller clears it then).
+#ifndef FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE
+#define FILE_DISPOSITION_FLAG_DELETE 0x1
+#define FILE_DISPOSITION_FLAG_POSIX_SEMANTICS 0x2
+#define FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE 0x10
+typedef struct { DWORD Flags; } FILE_DISPOSITION_INFO_EX;
+#endif
+static bool delete_keep_attributes(const wchar_t *w) {
+    HANDLE h = CreateFileW(w, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                           FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    FILE_DISPOSITION_INFO_EX d = {FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS |
+                                  FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE};
+    bool ok = SetFileInformationByHandle(h, (FILE_INFO_BY_HANDLE_CLASS)21 /* FileDispositionInfoEx */, &d, sizeof d);
+    CloseHandle(h);
+    return ok;
+}
+
 static bool remove_tree_w(wchar_t *w, size_t len, DWORD attr, DWORD tag) {
     bool dir = attr & FILE_ATTRIBUTE_DIRECTORY;
     if ((attr & FILE_ATTRIBUTE_REPARSE_POINT) && !cloud_placeholder(tag))  // junction / symlink: the link only
         return dir ? RemoveDirectoryW(w) != 0 : DeleteFileW(w) != 0;
+    if (!dir) {
+        // (attr is the folder entry's copy, which NTFS updates only for the name a change went through: a file made
+        // read-only through the player's own name still reads as writable here, and DeleteFileW is then refused)
+        if (!(attr & FILE_ATTRIBUTE_READONLY) && DeleteFileW(w)) return true;
+        if (delete_keep_attributes(w)) return true;
+        DWORD now = GetFileAttributesW(w);  // (the file's own; Windows before 10 1809: cleared to delete)
+        if (now != INVALID_FILE_ATTRIBUTES && (now & FILE_ATTRIBUTE_READONLY))
+            SetFileAttributesW(w, now & ~FILE_ATTRIBUTE_READONLY);
+        return DeleteFileW(w) != 0;
+    }
     if (attr & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(w, attr & ~FILE_ATTRIBUTE_READONLY);
-    if (!dir) return DeleteFileW(w) != 0;
     bool ok = true;
     if (len + 3 >= 32768) return false;
     wcscpy(w + len, L"\\*");
