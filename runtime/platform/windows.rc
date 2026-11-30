@@ -4,10 +4,12 @@
 // own folder, named with non-ASCII characters wasn't found (fopen and friends read paths in the system code page)
 1 24 "windows.manifest"
 // The version details Explorer, Task Manager and the taskbar show: the player-facing name. The file stays lasrecomp.exe
-// (every shipped self-update restarts that one, runtime/update.cpp).
+// (every shipped self-update restarts that one, runtime/update.cpp). The version: windows_version.h, which the Makefile
+// writes from this build's version. FileVersion has to be there: .NET and PowerShell read the strings as empty without it.
+#include "windows_version.h"
 1 VERSIONINFO
-FILEVERSION 0,0,0,0
-PRODUCTVERSION 0,0,0,0
+FILEVERSION LAS_VERSION_NUM
+PRODUCTVERSION LAS_VERSION_NUM
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -19,6 +21,8 @@ BEGIN
             VALUE "ProductName", "ReAwakening"
             VALUE "InternalName", "lasrecomp"
             VALUE "OriginalFilename", "lasrecomp.exe"
+            VALUE "FileVersion", LAS_VERSION_STR
+            VALUE "ProductVersion", LAS_VERSION_STR
         END
     END
     BLOCK "VarFileInfo"

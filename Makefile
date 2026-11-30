@@ -346,9 +346,15 @@ gen-objs: $(GEN_OBJ)
 # Runtime objects only (no generated code, no link): quick compile check
 runtime-objs: $(RT_OBJ) $(BACKEND_OBJ) $(UI_OBJ)
 
-$(B)/rt/platform/windows_rc.o: runtime/platform/windows.rc docs/icon/icon.ico runtime/platform/windows.manifest
+# (the exe's version details from this build's version: windows_version.h, written here, read by windows.rc. The
+#  numbers from a release tag - v1.2.3, beta_6.1 - and 0,0,0,0 for nightly and test builds)
+WIN_VERNUM0 := 0,0,0,0
+WIN_VERNUM = $(or $(shell echo '$(VERSION)' | sed -n -e 's/^v\([0-9]*\)\.\([0-9]*\)\.\([0-9]*\)$$/\1,\2,\3,0/p' \
+    -e 's/^beta_\([0-9]*\)\.\([0-9]*\)$$/0,\1,\2,0/p' -e 's/^beta_\([0-9]*\)$$/0,\1,0,0/p'),$(WIN_VERNUM0))
+$(B)/rt/platform/windows_rc.o: runtime/platform/windows.rc docs/icon/icon.ico runtime/platform/windows.manifest runtime/ui/launcher.mm
 	@mkdir -p $(dir $@)
-	$(WINDRES) -I docs/icon -I runtime/platform -O coff $< -o $@
+	printf '#define LAS_VERSION_NUM %s\n#define LAS_VERSION_STR "%s"\n' '$(WIN_VERNUM)' '$(VERSION)' > $(dir $@)windows_version.h
+	$(WINDRES) -I docs/icon -I runtime/platform -I $(dir $@) -O coff $< -o $@
 
 VERSION  := $(shell sed -n 's/^\#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
 
