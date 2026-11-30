@@ -143,6 +143,10 @@ extern bool maxwell_glsl_fast_minmax;
 // shaders (Turnip on Adreno 6xx lists compute only; subgroupShuffleXor there hung the GPU). The backend's default
 // (exec.c); LARECOMP_VK_QUAD_DERIV overrides.
 extern bool maxwell_glsl_quad_deriv;
+// (GLSL) fragment quad xor shuffles (SHFL.BFLY with lane mask 1 / 2 / 3) as subgroup quad swaps, which the helper
+// invocations take part in (subgroupShuffleXor: not promised; RDNA4 / RADV drew white dots along edges in EoW, ReTri
+// #147). Other fragment shuffles stay subgroup shuffles (ReTri: the lane's own value). The backend's default where the driver has quad operations in fragment shaders (exec.c); LARECOMP_VK_QUAD_OPS overrides.
+extern bool maxwell_glsl_quad_ops;
 // (GLSL) the fragment shaders' HSV recolour (Cosmetics colours: ltint[0].w < 0) behind the specialization constant
 // RECOLOUR (false unless the pipeline is built for it, exec.c): unused, its code still cost Turnip on an Adreno 650 40%
 // of the house's lit pass. The backend's default (exec.c: Adreno, Mali); LARECOMP_VK_TINT_BRANCH overrides.
