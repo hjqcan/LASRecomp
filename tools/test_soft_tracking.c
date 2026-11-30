@@ -4,7 +4,10 @@
 //   clang -O2 -pthread tools/test_soft_tracking.c -o build/test-soft-tracking && build/test-soft-tracking
 // 1. #883: a write faults on a page another thread is opening; before it sees the page open, a query arms it again.
 //    The write must open the page itself, not be taken for a real fault (the game crashed).
-// 2. Writers on a few pages and a thread querying them, for a while: every fault is ours, every write lands.
+// 2. A write faults on a page that reads open yet is still protected: a query armed it, a write that had faulted on
+//    its last arming opened it, then the query's protection landed. The write must open it again (it looped, faulting
+//    for good, until a query came: the test's stress run hung in CI once its queries had stopped).
+// 3. Writers on a few pages and a thread querying them, for a while: every fault is ours, every write lands.
 #define _GNU_SOURCE
 #include "../runtime/platform/soft_tracking.h"
 #undef NDEBUG
@@ -59,6 +62,31 @@ static void rearmed_while_opening(void) {
     printf("ok: a page armed again while a write waited for it to open\n");
 }
 
+static void *write_page1(void *unused) {
+    (void)unused;
+    g_mem[SOFT_PAGE / 4] = 0x151;
+    return NULL;
+}
+
+static void open_but_protected(void) {
+    uint64_t lo = (uint64_t)(uintptr_t)g_mem, pages[NPAGES];
+    soft_written_pages(lo, NPAGES * SOFT_PAGE, pages, NPAGES);  // (arms and protects every page)
+    soft_written_pages(lo, NPAGES * SOFT_PAGE, pages, NPAGES);  // (no marks left)
+    atomic_store(&g_soft_state[1], SOFT_OPEN);  // (the race's end: open, its mark already taken, still protected)
+    pthread_t t;
+    pthread_create(&t, NULL, write_page1, NULL);
+    uint64_t end = plat_now_ns() + 2000000000ull;
+    while (g_mem[SOFT_PAGE / 4] != 0x151 && plat_now_ns() < end) sched_yield();
+    if (g_mem[SOFT_PAGE / 4] != 0x151) {
+        fprintf(stderr, "FAIL: a write to a page open yet protected faults for good\n");
+        _exit(1);
+    }
+    pthread_join(t, NULL);
+    int n = soft_written_pages(lo, NPAGES * SOFT_PAGE, pages, NPAGES);
+    assert(n == 1 && pages[0] == lo + SOFT_PAGE);  // (the write is reported)
+    printf("ok: a page open yet still protected\n");
+}
+
 static _Atomic int g_stop;
 static void *writer(void *arg) {
     uint32_t id = (uint32_t)(uintptr_t)arg, i = 0;
@@ -103,7 +131,9 @@ int main(void) {
     sigaction(SIGBUS, &sa, NULL);  // (macOS)
     plat_soft_write_tracking((uint64_t)(uintptr_t)m, (uint64_t)(uintptr_t)m + NPAGES * SOFT_PAGE);
     assert(g_soft_state);
+    setvbuf(stdout, NULL, _IONBF, 0);  // (each step's line shows at once: CI showed none before its hang)
     rearmed_while_opening();
+    open_but_protected();
     stress();
     return 0;
 }

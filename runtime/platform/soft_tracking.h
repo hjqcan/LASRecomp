@@ -39,21 +39,28 @@ void plat_soft_write_tracking(uint64_t lo, uint64_t hi) {
 }
 
 // Give page p its write access back and count it written (the fault handler and plat_os_write). False: not ours.
+// An open page is taken too: it can still be protected. A query arms open pages and then protects them; a write that
+// faulted on the page's last arming can open it between the two, and the query's protection lands after. Taking that
+// as "open: the write retries" looped the write on its fault until some query armed the page again (for good when none
+// did: ReTri's stress test hung in CI). Opening it again costs one more mprotect and marks it written: the safe side.
 static bool soft_release(uint64_t p) {
     for (;;) {
-        uint8_t st = SOFT_ARMED;
-        if (atomic_compare_exchange_strong(&g_soft_state[p], &st, SOFT_RELEASING)) {
+        uint8_t st = atomic_load(&g_soft_state[p]);
+        if (st == SOFT_NONE) return false;  // (a real fault)
+        if (st == SOFT_RELEASING) {
+            // Another thread opens it: wait, then look again. If this thread is descheduled meanwhile, a query can arm
+            // the page again before it sees it open; then it's armed (and protected) and this thread opens it. Taking
+            // that for "not ours" crashed the game on a write the game was allowed to make (#883: a Steam Deck, RADV).
+            while (atomic_load(&g_soft_state[p]) == SOFT_RELEASING) {}
+            continue;
+        }
+        if (atomic_compare_exchange_strong(&g_soft_state[p], &st, SOFT_RELEASING)) {  // (armed or open)
             atomic_store(&g_soft_written[p], 1);  // (before the page opens: a query that sees it open sees it written)
             mprotect((void *)(uintptr_t)(g_soft_lo + p * SOFT_PAGE), SOFT_PAGE, PROT_READ | PROT_WRITE);
             atomic_store(&g_soft_state[p], SOFT_OPEN);
             atomic_fetch_add(&g_soft_faults, 1);
             return true;
         }
-        if (st != SOFT_RELEASING) return st == SOFT_OPEN;  // (open: the write retries; SOFT_NONE: a real fault)
-        // Another thread opens it: wait, then look again. If this thread is descheduled meanwhile, a query can arm the
-        // page again before it sees it open; then it's armed (and protected) and this thread opens it. Taking that for
-        // "not ours" crashed the game on a write the game was allowed to make (#883: a Steam Deck, RADV).
-        while (atomic_load(&g_soft_state[p]) == SOFT_RELEASING) {}
     }
 }
 
