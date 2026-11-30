@@ -1160,7 +1160,11 @@ static void update_dialog(float s) {
     ImGui::PopFont();
     ImGui::TextColored(plastic_col(th.text_dim), "%s", g_update_title.c_str());  // (the release's name stays English)
     ImGui::Spacing();
+    ImVec4 inset = ImGui::GetStyleColorVec4(ImGuiCol_FrameBg);
+    inset.w *= 0.6f;  // (only this box: partly see-through, so it blends with the dialog)
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, inset);
     ImGui::BeginChild("##notes", ImVec2(0, fminf(ds.y * 0.55f, 900 * sc)), ImGuiChildFlags_FrameStyle);
+    ImGui::PopStyleColor();
     update_notes_draw(sc);
     ImGui::EndChild();
     ImGui::Spacing();
