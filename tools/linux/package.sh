@@ -15,7 +15,7 @@ P=$L/deps
 B=$L/game
 APPDIR=$L/AppDir
 VERSION=$(sed -n 's/^#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
-. tools/dist_name.sh  # (nightlies keep LAS Recomp-...)
+. tools/dist_name.sh  # (ReAwakening-...)
 OUT="build/dist/$(dist_name "$VERSION")-$VERSION-linux-$ARCH.AppImage"
 JOBS=$(nproc)
 

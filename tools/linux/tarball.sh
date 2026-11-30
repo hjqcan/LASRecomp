@@ -11,14 +11,14 @@ ARCH=${1:?usage: tools/linux/tarball.sh x86_64|aarch64}
 APPDIR=build/linux/$ARCH/AppDir
 [ -x "$APPDIR/AppRun" ] || { echo "no $APPDIR: make appimage ARCH=$ARCH first"; exit 1; }
 VERSION=$(sed -n 's/^#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
-. tools/dist_name.sh  # (nightlies keep LAS Recomp-...)
+. tools/dist_name.sh  # (ReAwakening-...)
 OUT="build/dist/$(dist_name "$VERSION")-$VERSION-linux-$ARCH.tar.gz"
 STAGE=build/linux/$ARCH/tarball
 rm -rf "$STAGE" && mkdir -p "$STAGE/LAS Recomp"
 cp -a "$APPDIR/." "$STAGE/LAS Recomp/"
 ln -s AppRun "$STAGE/LAS Recomp/lasrecomp"
 cat > "$STAGE/LAS Recomp/portable.txt" <<'EOF'
-While this file is here, LAS Recomp keeps its saves, settings and game files in this folder.
+While this file is here, ReAwakening keeps its saves, settings and game files in this folder.
 Delete it to keep them in ~/.local/share/lasrecomp instead.
 EOF
 tools/linux/check_no_game_code.sh "$STAGE/LAS Recomp"
