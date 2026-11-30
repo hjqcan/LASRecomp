@@ -402,9 +402,9 @@ dmg: app
 # out: every Vulkan driver installs the loader in System32. Saves, seeds and game files go next to the exe at run time.
 # Needs: Windows 10+ x64, a Vulkan 1.3 driver, an AVX2 CPU (GENARCH x86-64-v3; checked at startup).
 # ARM64 (experimental, from an MSYS2 CLANGARM64 shell): the same steps give ReAwakening-<version>-windows-arm64.zip.
-# the zip itself: tools/dist_name.sh (ReAwakening-..., nightlies LAS Recomp-...); the folder inside stays "LAS Recomp"
+# the zip itself: ReAwakening-... (tools/dist_name.sh); the folder inside stays "LAS Recomp"
 # (every shipped self-update unpacks that folder, runtime/update.cpp)
-DIST_NAME = $(if $(filter nightly-% experimental-%,$(VERSION)),LAS Recomp,ReAwakening)
+DIST_NAME = ReAwakening
 DIST     := build/dist/LAS Recomp
 WIN_B    := build/win-release
 # the zip's platform name, as the update check names it (runtime/ui/launcher.mm LARECOMP_PLATFORM)

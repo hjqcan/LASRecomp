@@ -314,14 +314,16 @@ jobs:
         run: tools/nightly_publish.sh build/dist/*-windows-x64.zip windows-x64.zip windows
       # Handover (from 2026-11, for 30 days, then remove this step): the same zip as -windows.zip too. Nightly builds
       # from before look for "-windows." in the file names (runtime/ui/update_tags.h): this one is how they see a
-      # newer round, update, and from then look for -windows-x64. The manifest names the -windows-x64 file.
+      # newer round, update, and from then look for -windows-x64. The manifest names the -windows-x64 file. Those
+      # builds are from before the ReAwakening rename too, so this copy only needs the LAS.Recomp- name.
       - name: Publish under the old name
         shell: bash
         env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
         run: |
           f=$(ls build/dist/*-windows-x64.zip)
-          cp "$f" "${f%-windows-x64.zip}-windows.zip"
-          tools/nightly_publish.sh "${f%-windows-x64.zip}-windows.zip" windows.zip -
+          old="build/dist/LAS.Recomp-$(basename "${f%-windows-x64.zip}" | sed 's/^[^-]*-//')-windows.zip"
+          cp "$f" "$old"
+          tools/nightly_publish.sh "$old" windows.zip -
 
   windows-arm64:
     needs: plan
@@ -487,7 +489,7 @@ jobs:
           APK=android/app/build/outputs/apk/release/app-release.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK"
           tools/check_apk.sh "$APK"
-          mkdir -p build/dist && cp "$APK" "build/dist/LAS Recomp-$VERSION-android.apk"
+          mkdir -p build/dist && cp "$APK" "build/dist/ReAwakening-$VERSION-android.apk"
       - name: Publish
         env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
         run: tools/nightly_publish.sh build/dist/*-android.apk android.apk

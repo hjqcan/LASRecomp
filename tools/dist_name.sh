@@ -1,7 +1,7 @@
-# The name at the front of a download's file name (sourced: dist_name <version>). Releases and test builds:
-# "ReAwakening". Nightly and experimental builds keep "LAS Recomp" (GitHub: LAS.Recomp-...): every installed one finds
-# its updates by that prefix (runtime/ui/update_tags.h newest_rolling). Inside the files nothing changes: lasrecomp,
-# the data folder, the Windows zip's "LAS Recomp" folder (runtime/update.cpp unpacks that one).
+# The name at the front of a download's file name (sourced: dist_name <version>): "ReAwakening" for every build
+# (GitHub: ReAwakening-...). Nightlies were LAS Recomp- (LAS.Recomp-...) before the rename; tools/nightly_publish.sh
+# also puts each one up under that name for a while, for the builds that only look for it. Inside the files nothing
+# changes: lasrecomp, the data folder, the Windows zip's "LAS Recomp" folder (runtime/update.cpp unpacks that one).
 dist_name() {
-    case $1 in nightly-* | experimental-*) echo "LAS Recomp" ;; *) echo "ReAwakening" ;; esac
+    echo "ReAwakening"
 }
