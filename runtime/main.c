@@ -462,6 +462,10 @@ int main(int argc, char **argv) {
     int code = cli_options(argc, argv, &list_settings, &prepare);
     if (code >= 0) return code;
     if (list_settings || prepare) rt_cli_init();  // (their output: the stdout they were started with, before the log)
+#if defined(__APPLE__) && !PLAT_IOS
+    extern void old_app_rename_self(void);  // (runtime/ui/old_app.mm: still LAS Recomp.app -> ReAwakening.app, restarted)
+    old_app_rename_self();
+#endif
 #ifdef __APPLE__
     metal_hud_relaunch();
 #endif
@@ -474,6 +478,7 @@ int main(int argc, char **argv) {
     LOG("[boot] guest window %llx-%llx (moving: rt.h)\n", (unsigned long long)GUEST_LO, (unsigned long long)GUEST_HI);
 #endif
     log_startup_info();
+    if (getenv("LARECOMP_RENAMED")) LOG("[boot] the app was renamed from LAS Recomp.app to ReAwakening.app\n"), unsetenv("LARECOMP_RENAMED");
     if (getenv("LARECOMP_REEXEC")) {  // (reserve_guest_space started this process again)
         const char *why = getenv("LARECOMP_REEXEC_WHY"), *n = getenv("LARECOMP_REEXEC");
         if (!why) LOG("[boot] started again (try %s) (LARECOMP_REEXEC set by the caller)\n", n);

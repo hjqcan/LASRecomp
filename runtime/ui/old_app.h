@@ -12,3 +12,4 @@
 std::string old_app_find(void);
 // Moves it to the Trash (the player can put it back). false: it couldn't (owned by another user, say).
 bool old_app_trash(const std::string &path);
+// (old_app_rename_self, called from main before anything else: declared there, it's C)

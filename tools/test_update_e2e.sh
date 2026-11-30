@@ -33,13 +33,14 @@ export LARECOMP_UPDATE_URL=http://127.0.0.1:$PORT
 export LARECOMP_UPDATE_NO_RESTART=1
 PLAT=linux-x86_64
 NEW=nightly-202611171000-abc1234
+FILE=${E2E_PREFIX:-ReAwakening}-$NEW-$PLAT.AppImage  # (E2E_PREFIX=LAS.Recomp: the name before the rename)
 
 # the "AppImages": scripts that say which version they are (and leave a mark when started)
 appimage() { printf '#!/bin/sh\necho %s > "%s/started"\n' "$1" "$T"; }
 mkdir -p "$T/srv/nightly" "$T/app1"
-appimage v2 > "$T/srv/nightly/LAS.Recomp-$NEW-$PLAT.AppImage"
+appimage v2 > "$T/srv/nightly/$FILE"
 manifest() {  # <version> <platform> -> srv/nightly/update-<platform>.txt
-    "$T/update_sign" manifest "$1" "$2" "$T/srv/nightly/LAS.Recomp-$NEW-$PLAT.AppImage" > "$T/srv/nightly/update-$2.txt"
+    "$T/update_sign" manifest "$1" "$2" "$T/srv/nightly/$FILE" > "$T/srv/nightly/update-$2.txt"
 }
 manifest "$NEW" "$PLAT"
 (cd "$T/srv" && exec python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) &
@@ -86,14 +87,14 @@ sed 's/^version .*/version nightly-202611171001-abc1234/' "$T/good" > "$T/srv/ni
 check "changed manifest (bad signature)" 'fails_clean start nightly $PLAT 202611151000 && grep -q "signature does not match" "$T/out"'
 LARECOMP_UPDATE_KEY=$(printf '%064d' 1) check "another key" 'fails_clean start nightly $PLAT 202611151000'
 cp "$T/good" "$T/srv/nightly/update-$PLAT.txt"
-cp "$T/srv/nightly/LAS.Recomp-$NEW-$PLAT.AppImage" "$T/full"
-head -c 20 "$T/full" > "$T/srv/nightly/LAS.Recomp-$NEW-$PLAT.AppImage"
+cp "$T/srv/nightly/$FILE" "$T/full"
+head -c 20 "$T/full" > "$T/srv/nightly/$FILE"
 check "truncated download" 'fails_clean start nightly $PLAT 202611151000 && grep -q "damaged" "$T/out"'
-sed 's/v2/v3/' "$T/full" > "$T/srv/nightly/LAS.Recomp-$NEW-$PLAT.AppImage"
+sed 's/v2/v3/' "$T/full" > "$T/srv/nightly/$FILE"
 check "damaged download (same size)" 'fails_clean start nightly $PLAT 202611151000 && grep -q "damaged" "$T/out"'
-rm "$T/srv/nightly/LAS.Recomp-$NEW-$PLAT.AppImage"
+rm "$T/srv/nightly/$FILE"
 check "download missing" 'fails_clean start nightly $PLAT 202611151000'
-cp "$T/full" "$T/srv/nightly/LAS.Recomp-$NEW-$PLAT.AppImage"
+cp "$T/full" "$T/srv/nightly/$FILE"
 if [ "$(id -u)" != 0 ]; then
     chmod 555 "$T/app1"
     check "read-only folder: Update off" '! app available && grep -q "writable" "$T/out"'
