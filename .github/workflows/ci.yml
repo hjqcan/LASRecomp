@@ -50,6 +50,22 @@ jobs:
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
+  # The app is ReAwakening (#926): a pull request that adds "LAS Recomp" to player-facing text fails here, with the
+  # lines. Only its added lines count; the kept uses (folders, LAS Recomp.app, logs, old-name-ok) are listed at the top
+  # of tools/check_old_name.py. Its own job: a failing `changes` would skip the builds, and skipped passes.
+  old-name:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No new "LAS Recomp" in player-facing text
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/check_old_name.py --self-test && python3 tools/check_old_name.py "$PR_BASE...$PR_HEAD"
+
   linux:
     needs: changes
     if: needs.changes.outputs.code == 'true'
