@@ -14,6 +14,8 @@ Kept on purpose (allowed):
   "LAS Recomp" / "LAS Recomp/"   the folder: the Windows zip's, a data folder made inside a picked one
   log lines                      LOG(...), fprintf(stderr, ...), perror(...): logs keep the old name
   "LAS Recomp update 1"          the update manifest's header (runtime/update_core.h)
+  "LAS Recomp saves <N>"         the saves bundle's format tag, lasrecomp-saves.txt's first line (runtime/saves.c):
+                                 never shown, and older exports must keep importing
   runtime/ui/old_app.*, runtime/ui/update_tags.h, runtime/update_core.h, runtime/update.cpp: whole files
   Markdown: `LAS Recomp` in backticks (a folder or file name), "formerly LAS Recomp"
   any line with old-name-ok on it (a comment: // old-name-ok, <!-- old-name-ok -->)
@@ -82,7 +84,8 @@ def code_problem(line):
     if LOG_CALL.search(code):
         return False
     for s in STRING.findall(code):
-        if OLD in s and not ('LAS Recomp.app' in s or 'LAS Recomp update 1' in s or FOLDER.match(s) or s in ALLOWED_TEXT):
+        if OLD in s and not ('LAS Recomp.app' in s or 'LAS Recomp update 1' in s or re.match(r'LAS Recomp saves (%d|\d+)(\\n|$)', s) or
+                             FOLDER.match(s) or s in ALLOWED_TEXT):
             return True
     return False
 
@@ -139,6 +142,9 @@ def self_test():
         ('runtime/main.c', 'fprintf(stderr, "[info] LAS Recomp %s\\n", v);', False),
         ('runtime/platform/macos.c', 'msg = CFSTR("LAS Recomp could not start");', True),
         ('runtime/gamebuild.c', '#define KIT_APP "Payload/LAS Recomp.app"', False),
+        ('runtime/saves.c', 'if (sscanf(t, "LAS Recomp saves %d", &fmt) != 1) {', False),
+        ('runtime/saves.c', 'used = snprintf(man, cap, "LAS Recomp saves %d\\napp %s\\n", FORMAT, app);', False),
+        ('runtime/saves.c', 'notice(L("LAS Recomp saves were imported"));', True),
         ('runtime/paths.c', 'join(t->path, sizeof t->path, r, "LAS Recomp");', False),
         ('runtime/update.cpp', 'zip_extract(z, "LAS Recomp", dir);', False),
         ('runtime/ui/old_app.mm', 'if (![name isEqual:@"LAS Recomp"]) return;', False),
