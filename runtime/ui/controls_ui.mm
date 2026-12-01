@@ -419,8 +419,8 @@ extern "C" void controls_tab_draw(float scale) {
         static const char *const names[] = {LN("Right (Switch)"), LN("Bottom (Xbox / PlayStation)")};
         int i = g_settings.face_by_label;
         if (opt_choice("Confirm button", &i, names, 2, 0,
-                       "Which button is A in the game. LAS Recomp's menus use the same button to confirm, so Back is "
-                       "the same in both. Right: as on Switch. Bottom: as on Xbox and PlayStation. To set LAS Recomp's "
+                       "Which button is A in the game. ReAwakening's menus use the same button to confirm, so Back is "
+                       "the same in both. Right: as on Switch. Bottom: as on Xbox and PlayStation. To set ReAwakening's "
                        "menu buttons yourself, use Configure inputs > LAS Menu."))
             g_settings.face_by_label = i != 0;
     }

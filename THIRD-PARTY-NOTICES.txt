@@ -5,7 +5,7 @@ LAS Recomp's own code is under the MIT License (the LICENSE file). The release p
 software below. Each entry gives its version, its license, where its source code is, and which packages carry it:
 
   Windows  the Windows .zip (x64 and ARM64)
-  macOS    the macOS .dmg and the LAS Recomp.app inside it
+  macOS    the macOS .dmg and the ReAwakening.app inside it
   Linux    the Linux AppImages and .tar.gz (x86-64 and aarch64)
   Android  the Android .apk
   iOS      the iOS kit (.laskit) and the LAS Recomp.app inside it
@@ -25,6 +25,7 @@ Contents
   LAS-Randomizer (Windows, macOS, Linux, Android, iOS)
   Kenney Input Prompts (D-pad art) (Windows, macOS, Linux, Android, iOS)
   Baloo 2 font (SemiBold) (Windows, macOS, Linux, Android, iOS)
+  Hylia Serif font (Beta) (Windows, macOS, Linux, Android, iOS)
   BIZ UDPGothic font (Regular) (Linux, Android, iOS)
   DejaVu Sans font (Book, Bold) (Windows, macOS, Linux, Android, iOS)
   miniz (Windows, macOS, Linux, iOS)
@@ -51,7 +52,7 @@ FFmpeg
   License:  LGPL 2.1 or later (LGPL configuration: no GPL parts)
   Source:   https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz (sha256 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e)
   Packages: Windows, macOS, Linux, Android, iOS
-  Notes:    Plays the game's movies. Shared libraries: avcodec, avformat, avutil, swscale (Windows: *.dll next to lasrecomp.exe; macOS: LAS Recomp.app/Contents/Frameworks; Linux: usr/lib in the AppImage; Android: lib/arm64-v8a in the .apk). iOS: linked into the app; `make deps-ios` and `make ipa` in LAS Recomp's repository relink it from the source above. Built unmodified from the source above with only the decoders the game uses; the exact configure lines are in tools/build_deps_windows.sh, tools/build_deps_macos.sh, tools/linux/build_deps.sh, android/deps/build_deps.sh and tools/build_deps_ios.sh in LAS Recomp's repository (https://github.com/peiikai/LASRecomp), and each library reports its own with avcodec_configuration(). You may replace these libraries with your own build of FFmpeg 9.0.x built the same way.
+  Notes:    Plays the game's movies. Shared libraries: avcodec, avformat, avutil, swscale (Windows: *.dll next to lasrecomp.exe; macOS: ReAwakening.app/Contents/Frameworks; Linux: usr/lib in the AppImage; Android: lib/arm64-v8a in the .apk). iOS: linked into the app; `make deps-ios` and `make ipa` in LAS Recomp's repository relink it from the source above. Built unmodified from the source above with only the decoders the game uses; the exact configure lines are in tools/build_deps_windows.sh, tools/build_deps_macos.sh, tools/linux/build_deps.sh, android/deps/build_deps.sh and tools/build_deps_ios.sh in LAS Recomp's repository (https://github.com/peiikai/LASRecomp), and each library reports its own with avcodec_configuration(). You may replace these libraries with your own build of FFmpeg 9.0.x built the same way.
 
 ----- LICENSE.md -----
 
@@ -1017,6 +1018,35 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+======================================================================================================================
+Hylia Serif font (Beta)
+  Version:  0.009
+  License:  Free, not for profit (no license file)
+  Source:   https://artsyomni.com/hyliaserif
+  Packages: Windows, macOS, Linux, Android, iOS
+  Notes:    The start screen title. By Omni Jacala.
+
+----- README.md -----
+
+# Hylia Serif
+
+Hylia Serif Beta, version 0.009, by Omni Jacala: https://artsyomni.com/hyliaserif
+
+It is the start screen's title font.
+
+The author's terms, from the font's page:
+
+- It is free to download.
+- It must not be distributed for profit.
+- People who redistribute it are asked to tell the author (the contact page on the font's site).
+
+The download has no license file. The font file's copyright field is empty.
+
+This project is free, and the font ships unchanged.
+
+It is a fan-made typeface, not affiliated with Nintendo.
 
 
 ======================================================================================================================
@@ -5036,7 +5066,7 @@ Sparkle
   License:  MIT (its text also covers what Sparkle contains)
   Source:   https://github.com/sparkle-project/Sparkle/releases/tag/2.10.1
   Packages: macOS
-  Notes:    The macOS updater (LAS Recomp.app/Contents/Frameworks/Sparkle.framework).
+  Notes:    The macOS updater (ReAwakening.app/Contents/Frameworks/Sparkle.framework).
 
 ----- LICENSE -----
 

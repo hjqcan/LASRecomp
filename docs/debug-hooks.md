@@ -1,6 +1,6 @@
 # Debug and test hooks
 
-LAS Recomp reads a set of `LARECOMP_*` environment variables. They are for development and testing, not for players:
+ReAwakening reads a set of `LARECOMP_*` environment variables. They are for development and testing, not for players:
 scripted test runs, screenshots, warps, logging, and A/B switches for renderer and timing code. Most are read once, at
 startup or at first use, so set them before launching. Hooks that take a frame number act at that presented frame
 (the count starts at 0 when the app starts and goes on across in-game reboots).
@@ -32,7 +32,7 @@ For launchers and scripts. Every option except the one-shot ones (`--prepare`, `
 |---|---|---|
 | `--play` | `LARECOMP_PLAY=1` | Skip the start screen and start the game. Shaders are still prepared first; if that takes more than a moment (the first start), the start screen shows its progress bar and then plays. |
 | `--data-dir <folder>` | `LARECOMP_DATA_ROOT` | Use this folder for game files, saves, seeds, settings and caches this run. It comes before every other rule (`runtime/paths.h`), writes no `data_root.txt`, and Settings > System > Data folder can't move it. |
-| `--new-data-dir <folder>` | `LARECOMP_NEW_DATA_DIR` | Where to keep the data when LAS Recomp has none yet (a launcher's game folder). If that folder already has data, it's used. If the usual data folder has data, that one is kept, so a player who played before keeps everything. |
+| `--new-data-dir <folder>` | `LARECOMP_NEW_DATA_DIR` | Where to keep the data when ReAwakening has none yet (a launcher's game folder). If that folder already has data, it's used. If the usual data folder has data, that one is kept, so a player who played before keeps everything. |
 | `--game-files <folder>` | `LARECOMP_GAME_FILES` | Use the extracted game files in that folder. If the data folder already has that version set up, the game starts. If not, the start screen sets them up (copy, game code build, shaders) and then plays. |
 | `--prepare` | | The setup without a window, then exit: the game files from `--game-files` if needed, the game code, the shaders. Prints `progress <0-1> <step>` lines on stdout and exits 0 when the game is ready to play. On a failure it prints `error <why>` and exits 1 (details in the log). Stopped (SIGINT / SIGTERM): exits 3; the finished game code pieces are kept, so the next run goes on from there. |
 | `--fullscreen` / `--windowed` | | Start fullscreen or in a window this run. Short for `--set fullscreen=1` / `--set fullscreen=0`. |
@@ -55,7 +55,7 @@ The Windows zip, the AppImage (at its root) and the Linux tarball carry `recompl
 (`tools/recomplauncher.json`), RecompLauncher's profile: it asks for the extracted game files, runs `--prepare` on
 them, starts the game, and shows a few video settings and the choice of start screen or straight into the game. Both
 pass `--new-data-dir` with the game's install folder: a new player's data goes there, and a player who already has data
-(an earlier install, or LAS Recomp played without the launcher) keeps it where it is. The profile lists both places for
+(an earlier install, or ReAwakening played without the launcher) keeps it where it is. The profile lists both places for
 saves, settings and logs. Not in the macOS .dmg.
 
 Example: a launcher that keeps everything in its own folder.
