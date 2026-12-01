@@ -134,7 +134,7 @@ The comparison checks every generated C file byte-for-byte.
 New menu text is written in English. Run `python3 tools/menu_strings.py check` to see what each language is missing;
 untranslated text shows in English.
 
-The app is called ReAwakening. CI fails a pull request that adds "LAS Recomp" to text players read (menus, messages,
+The app is called ReAwakening. CI fails a pull request that adds `LAS Recomp` to text players read (menus, messages,
 the README and docs). Run `python3 tools/check_old_name.py` to check before you push. Folder names, `LAS Recomp.app`
 and log lines keep the old name; the full list is at the top of that file.
 
