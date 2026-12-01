@@ -5,7 +5,7 @@
 //   mini <type> <flag> <name>                     a mini-boss kind (every encounter of it)
 //   room <level> <soul flag> <defeat flag> <cells>  a room whose shutters stay open without its enemy
 //   door <key> <c,r> <N|S|W|E> <flag>             one of that room's shutters (the last room line's)
-// The actor factory asks rt_actor_create_fn for a type's create function (tools/patches.py BOSS_SPAWN_SITE); for a
+// The actor factory asks rt_actor_create_fn for a type's create function (runtime/gen/patches.cpp BOSS_SPAWN_SITE); for a
 // held-back boss / mini-boss / reward we hand back none - the factory's own path for a type without a class. Rooms
 // create their actors as they stream in, so a soul found inside the dungeon counts once the room is loaded again.
 //
@@ -26,6 +26,7 @@
 
 #include "../hle.h"
 #include "../rando.h"
+#include "../rando/seed.h"
 
 // GA(PLAYER_STATUS_PTR): PlayerStatus*: current level name at +0
 
@@ -52,10 +53,11 @@ static void load(void) {
     const char *dir = rando_seed_dir();
     if (!dir) return;
     char p[1024], line[256];
-    snprintf(p, sizeof p, "%s/souls.tsv", dir);
-    FILE *f = fopen(p, "r");
-    if (!f) return;
-    while (fgets(line, sizeof line, f)) {
+    snprintf(p, sizeof p, "%s: souls", dir);
+    RandoText f;
+    if (!rando_text_open(&f, "souls")) return;
+    while (rando_text_gets(line, sizeof line, &f)) {
+        line[strcspn(line, "\r\n")] = 0;  // (Windows seeds: CRLF lines, read in binary mode)
         Soul *s = &g_souls[g_nsouls];
         Wall *w = &g_walls[g_nwalls];
         char cells[160];
@@ -100,7 +102,6 @@ static void load(void) {
             g_nsouls++;
         }
     }
-    fclose(f);
     LOG("[souls] %d souls, %d walled rooms (%d shutters) in this seed\n", g_nsouls, g_nwalls, g_ndoors);
 }
 

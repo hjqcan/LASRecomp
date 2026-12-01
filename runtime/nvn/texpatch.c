@@ -28,6 +28,7 @@
 #include "../input_bind.h"
 #include "../input_prompt.h"
 #include "../paths.h"
+#include "../platform.h"
 #include "../rando.h"
 #include "../settings.h"
 #include "astc.h"
@@ -39,10 +40,10 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "../../third_party/imgui/imstb_truetype.h"
 
-enum { K_BC5, K_BC3, K_ASTC4, K_RGBA8, K_BC1 };
+enum { K_BC5, K_BC3, K_ASTC4, K_RGBA8, K_BC1, K_OTHER /* identified only */ };
 enum { R_A = 1, R_B, R_X, R_Y, R_L, R_R, R_ZL, R_ZR, R_PLUS, R_MINUS, R_HERO, R_SHEET, R_BOTTLE, R_BOTTLE_MODEL, R_FAIRY_MODEL,
        R_ITEM_CURSOR, R_TUNIC, R_TUNIC_RED, R_TUNIC_BLUE, R_HEART, R_POWDER_MODEL, R_DGN_MAP, R_MAP_MODEL, R_POWER_PIECE_MODEL,
-       R_SKIN };
+       R_SKIN, R_TITLE_LOGO, R_FILE_FRAME };
 enum { STYLE_NINTENDO, STYLE_XBOX, STYLE_PS };
 // labels: R_A..R_MINUS = the button that role is on by default; or these
 enum { L_LS = 32, L_RS, L_DUP, L_DDOWN, L_DLEFT, L_DRIGHT, L_OTHER };
@@ -116,6 +117,8 @@ static int role_of(const char *name) {
         {"Hp_00^w", R_HEART}, {"Hp_01^w", R_HEART}, {"Hp_02^w", R_HEART}, {"HeartUp^w", R_HEART},
         // the Items page's cursor brackets: identified only (hidden while the companion card has the cursor, pets.c)
         {"ItemCursor_", R_ITEM_CURSOR},
+        // the title's logo (Tl_Title) and the file select's frame (Cm_FileOperate): which of them is on screen
+        {"Logo_00^f", R_TITLE_LOGO}, {"Logo_01^f", R_TITLE_LOGO}, {"MainFrameLT_03^w", R_FILE_FRAME},
     };
     for (unsigned i = 0; i < sizeof m / sizeof *m; i++)
         if (!strncmp(name, m[i].prefix, strlen(m[i].prefix))) return m[i].role;
@@ -156,6 +159,7 @@ static void scan_bntx(const uint8_t *b, size_t len, bool sheet) {
         if (data + size > len) continue;
         int kind = (fmt >> 8) == 0x1e ? K_BC5 : (fmt >> 8) == 0x1c ? K_BC3 : (fmt >> 8) == 0x2d ? K_ASTC4 :
                    (fmt >> 8) == 0x0b ? K_RGBA8 : (fmt >> 8) == 0x1a ? K_BC1 : -1;
+        if (kind < 0 && (role == R_TITLE_LOGO || role == R_FILE_FRAME)) kind = K_OTHER;  // (the logo: 0x09, never decoded)
         if (kind < 0 || (sheet && kind != K_RGBA8)) continue;
         add_ref(role, kind, (fmt & 0xff) == 6, w, h, levels, b + data, size, name, rd32(t + 36) & 7);
     }
@@ -182,6 +186,12 @@ static void scan_sarc(const char *rel) {
 static void load_refs(void) {
     scan_sarc("region_common/ui/Game.arc");
     scan_sarc("region_common/ui/StartUp.arc");
+    // the title's logo in Japanese, Chinese and Korean game text: their own Logo_00 / Logo_01 (the other languages
+    // draw StartUp.arc's). Without them a touch tap on that title was never L + R (#863)
+    scan_sarc("regionJP/JPja/ui/StartUpRegion.arc");
+    scan_sarc("regionCN/CNch/ui/StartUpRegion.arc");
+    scan_sarc("regionKR/KRkr/ui/StartUpRegion.arc");
+    scan_sarc("regionTW/TWch/ui/StartUpRegion.arc");
     scan_sarc("regionUS/common/ui/GameRegionCommon.arc");
     scan_sarc("regionEU/common/ui/GameRegionCommon.arc");
     size_t len;
@@ -259,6 +269,19 @@ static TexLayout g_tunic_layout;  // (the game's tunic texture: its levels' plac
 static bool g_tunic_layout_ok;
 bool texpatch_is_item_cursor(int id) { return id >= 0 && id < g_nrefs && g_refs[id].role == R_ITEM_CURSOR; }
 
+static _Atomic uint64_t g_screen_seen[2];  // when the title's logo / the file select's frame was last drawn
+void texpatch_note_draw(int id) {
+    if (id < 0 || id >= g_nrefs) return;
+    int r = g_refs[id].role;
+    if (r == R_TITLE_LOGO || r == R_FILE_FRAME) g_screen_seen[r == R_FILE_FRAME] = plat_now_ns();
+}
+int texpatch_title_screen(void) {
+    uint64_t now = plat_now_ns(), recent = 300000000ull;  // (the render thread is a frame or two behind)
+    if (now - g_screen_seen[1] < recent) return 2;
+    if (now - g_screen_seen[0] < recent) return 1;
+    return 0;
+}
+
 int texpatch_identify(const NvnTexture *t) {
     pthread_once(&g_once, load_refs);
     if (!t->addr || t->depth > 1) return -1;
@@ -308,6 +331,11 @@ static int prompt_style(void) {
     if (p == PROMPTS_XBOX) return STYLE_XBOX;
     if (p == PROMPTS_PLAYSTATION) return STYLE_PS;
     if (p == PROMPTS_NINTENDO) return STYLE_NINTENDO;
+#if PLAT_TOUCH
+    // (Auto: while the on-screen controls are up the player presses those - Switch letters - not the controller's)
+    extern bool touch_visible(void);  // runtime/ui/mobile/touch_controls.mm
+    if (touch_visible()) return STYLE_NINTENDO;
+#endif
     extern int input_pad_family(void);  // runtime/hle/input.c: the controller SDL reports
     int f = input_pad_family();
     return f == 1 ? STYLE_XBOX : f == 2 ? STYLE_PS : STYLE_NINTENDO;
@@ -496,6 +524,7 @@ static void astc_encode4(const uint8_t px[16][4], bool srgb, uint8_t *b) {
 // Level data <-> RGBA8 image (BC5: red, green -> R, G; alpha = green, the glyph's shape)
 static void decode_image(const Ref *r, const uint8_t *src, uint32_t row, uint8_t *img) {
     uint32_t W = r->w, H = r->h, bw = (W + 3) / 4, bh = (H + 3) / 4;
+    if (r->kind == K_OTHER) return;  // (identified only: its format isn't one of these)
     if (r->kind == K_RGBA8) { for (uint32_t y = 0; y < H; y++) memcpy(img + y * W * 4, src + y * row, W * 4); return; }
     if (r->kind == K_ASTC4) {
         uint8_t *blocks = malloc((size_t)bw * bh * 16);
@@ -524,6 +553,7 @@ static void decode_image(const Ref *r, const uint8_t *src, uint32_t row, uint8_t
 
 static void encode_image(const Ref *r, const uint8_t *img, const uint8_t *dirty, uint8_t *dst, uint32_t row) {
     uint32_t W = r->w, H = r->h, bw = (W + 3) / 4, bh = (H + 3) / 4;
+    if (r->kind == K_OTHER) return;
     if (r->kind == K_RGBA8) { for (uint32_t y = 0; y < H; y++) memcpy(dst + y * row, img + y * W * 4, W * 4); return; }
     for (uint32_t by = 0; by < bh; by++)
         for (uint32_t bx = 0; bx < bw; bx++) {
@@ -1060,14 +1090,16 @@ static uint32_t skin_rgb(void) {  // (+1: 0 = Default)
     return col_target(&g_settings.skin, COL_SLOT_SKIN, &rgb) ? rgb + 1 : 0;
 }
 
-// body: the tunic map (arms, hands), recoloured block by block; else a face map, recoloured as a whole level
-// (skin_face: with a very dark colour its details are told apart by shape). mouth: one of the mouth maps.
+// body: the tunic map (arms, hands), recoloured block by block, the skin told on `orig` (the map as uploaded: a
+// tunic recoloured to a peach hue would read as skin; NULL: on the blocks themselves); else a face map, recoloured as
+// a whole level (skin_face: with a very dark colour its details are told apart by shape). mouth: one of the mouth maps.
 // The face maps' smaller mip levels are made from the recoloured full-size level (box filter), as the game's own are
 // from its: recoloured on their own, the details' shapes are too few pixels to tell apart (an open mouth's outline
 // would fill it). The levels of one upload come in order, on one thread: the full-size result is kept per thread.
 static __thread struct { int id; uint32_t c, w, h; uint8_t *img; } t_face;
 
-static void skin_apply(int id, uint32_t lv, uint8_t *blocks, uint32_t w, uint32_t h, uint32_t row, bool body, bool mouth) {
+static void skin_apply(int id, uint32_t lv, uint8_t *blocks, uint32_t w, uint32_t h, uint32_t row, bool body, bool mouth,
+                       const uint8_t *orig) {
     uint32_t c = skin_rgb();
     if (!c) return;
     float sh, ts, tv;
@@ -1085,12 +1117,13 @@ static void skin_apply(int id, uint32_t lv, uint8_t *blocks, uint32_t w, uint32_
     if (body) {
         for (uint32_t by = 0; by < bh; by++)
             for (uint32_t bx = 0; bx < bw; bx++) {
-                uint8_t *b = blocks + by * row + bx * 8, px[16][4];
+                uint8_t *b = blocks + by * row + bx * 8, px[16][4], ox[16][4];
                 bc1_decode(b, px);
+                bc1_decode(orig ? orig + by * row + bx * 8 : b, ox);
                 bool any = false, holes = false;
                 for (int i = 0; i < 16; i++) {
                     if (!px[i][3]) { holes = true; continue; }
-                    float m = skin_weight(px[i], true, false);
+                    float m = skin_weight(ox[i], true, false);
                     if (m < 0.004f) continue;
                     any = true;
                     skin_recolour(px[i], m, &k);
@@ -1153,15 +1186,19 @@ void texpatch_apply(int id, uint32_t lv, uint8_t *blocks, uint32_t w, uint32_t h
     if (id < 0 || id >= g_nrefs) return;
     const Ref *r = &g_refs[id];
     if (r->role == R_TUNIC || r->role == R_TUNIC_RED || r->role == R_TUNIC_BLUE) {
+        size_t n = (size_t)((h + 3) / 4 - 1) * row + (w + 3) / 4 * 8;  // (the level's blocks)
+        uint8_t *orig = tunic_rgb() && skin_rgb() && row >= (w + 3) / 4 * 8 ? malloc(n) : NULL;
+        if (orig) memcpy(orig, blocks, n);
         tunic_apply(lv, blocks, w, h, row);
-        skin_apply(id, lv, blocks, w, h, row, true, false);  // (the arms and hands)
+        skin_apply(id, lv, blocks, w, h, row, true, false, orig);  // (the arms and hands)
+        free(orig);
         return;
     }
-    if (r->role == R_SKIN) { skin_apply(id, lv, blocks, w, h, row, false, !strncmp(r->name, "MI_mouth_alb", 12)); return; }
+    if (r->role == R_SKIN) { skin_apply(id, lv, blocks, w, h, row, false, !strncmp(r->name, "MI_mouth_alb", 12), NULL); return; }
     if (lv || r->w != w || r->h != h) return;
     if (r->role == R_BOTTLE || r->role == R_BOTTLE_MODEL || r->role == R_FAIRY_MODEL || r->role == R_POWDER_MODEL ||
         r->role == R_ITEM_CURSOR || r->role == R_DGN_MAP || r->role == R_MAP_MODEL || r->role == R_POWER_PIECE_MODEL ||
-        r->role == R_HEART) return;
+        r->role == R_HEART || r->role == R_TITLE_LOGO || r->role == R_FILE_FRAME) return;
     if (r->role == R_HERO) {  // fully transparent (BC5 blocks of zeros)
         if (hide_hero()) for (uint32_t y = 0; y < (h + 3) / 4; y++) memset(blocks + y * row, 0, (w + 3) / 4 * 16);
         return;
@@ -1196,6 +1233,22 @@ void texpatch_apply(int id, uint32_t lv, uint8_t *blocks, uint32_t w, uint32_t h
 // (144 x 144, as ItemBottle_00^w: the same pane draws it at the size the game draws its own item icons), RGBA8 sRGB,
 // made once from the user's own game files. The renderers sample it in place of the bottle icon for the Hint Sheet's
 // draws. NULL: the game files don't have it.
+#define HINT_ICON_SIZE 144
+static uint8_t *hint_canvas(const Ref **map) {  // (malloc'd, HINT_ICON_SIZE squared; NULL: no map icon)
+    pthread_once(&g_once, load_refs);
+    int i = ref_of(R_DGN_MAP);
+    if (i < 0 || g_refs[i].kind != K_BC3) return NULL;
+    const Ref *r = *map = &g_refs[i];
+    uint32_t bw = (r->w + 3) / 4, bh = (r->h + 3) / 4, S = HINT_ICON_SIZE;
+    uint8_t *lin = malloc((size_t)bw * bh * 16), *img = malloc((size_t)r->w * r->h * 4), *canvas = calloc((size_t)S * S, 4);
+    tegra_deswizzle(r->data, lin, bw, bh, 1, 16, r->bhl, 0);
+    decode_image(r, lin, bw * 16, img);
+    uint32_t ox = (S - r->w) / 2, oy = (S - r->h) / 2;
+    for (uint32_t y = 0; y < r->h; y++) memcpy(canvas + ((y + oy) * S + ox) * 4, img + y * r->w * 4, r->w * 4);
+    free(lin), free(img);
+    return canvas;
+}
+
 NvnTexture *texpatch_hint_icon(void) {
     static NvnTexture t;
     static int state;  // 0 not made yet, 1 made, -1 none
@@ -1203,16 +1256,10 @@ NvnTexture *texpatch_hint_icon(void) {
     pthread_mutex_lock(&lock);
     if (!state) {
         state = -1;
-        pthread_once(&g_once, load_refs);
-        int i = ref_of(R_DGN_MAP);
-        if (i >= 0 && g_refs[i].kind == K_BC3) {
-            const Ref *r = &g_refs[i];
-            uint32_t bw = (r->w + 3) / 4, bh = (r->h + 3) / 4, S = 144;
-            uint8_t *lin = malloc((size_t)bw * bh * 16), *img = malloc((size_t)r->w * r->h * 4), *canvas = calloc((size_t)S * S, 4);
-            tegra_deswizzle(r->data, lin, bw, bh, 1, 16, r->bhl, 0);
-            decode_image(r, lin, bw * 16, img);
-            uint32_t ox = (S - r->w) / 2, oy = (S - r->h) / 2;
-            for (uint32_t y = 0; y < r->h; y++) memcpy(canvas + ((y + oy) * S + ox) * 4, img + y * r->w * 4, r->w * 4);
+        const Ref *r;
+        uint8_t *canvas = hint_canvas(&r);
+        if (canvas) {
+            uint32_t S = HINT_ICON_SIZE;
             t.target = 1;  // (2D)
             t.format = r->srgb ? 0x38 : 0x25;  // RGBA8 sRGB / unorm, as the map's own colour space
             t.width = t.height = S;
@@ -1225,7 +1272,7 @@ NvnTexture *texpatch_hint_icon(void) {
             tegra_swizzle(canvas, mem, l0.wb, l0.hb, 1, 4, l0.block_height_log2, l0.block_depth_log2);
             t.addr = (uint64_t)(uintptr_t)mem;
             strlcpy(t.label, "HintSheetIcon", sizeof t.label);
-            free(lin), free(img), free(canvas);
+            free(canvas);
             state = 1;
             LOG("[texpatch] Hint Sheet icon made from %s\n", r->name);
         }
@@ -1238,7 +1285,7 @@ NvnTexture *texpatch_hint_icon(void) {
 // encoding) from the user's UI archives: out[i] NULL if it isn't there or its format isn't one of ours. Each archive is
 // read once for the whole list. The caller frees them; returns how many were found.
 // (Runtime-made icons for our overlays: runtime/ui/triforce_icons.mm, race_overlay.mm - nothing of the game ships.)
-int texpatch_ui_rgba_list(const char *const *want, int nwant, uint8_t **out, int *w_out, int *h_out) {
+static int ui_rgba_list(const char *const *want, int nwant, uint8_t **out, int *w_out, int *h_out, bool *srgb_out) {
     static const char *const arcs[] = {"region_common/ui/Game.arc", "regionUS/common/ui/GameRegionCommon.arc",
                                        "regionEU/common/ui/GameRegionCommon.arc", "region_common/ui/StartUp.arc"};
     int found = 0;
@@ -1283,6 +1330,7 @@ int texpatch_ui_rgba_list(const char *const *want, int nwant, uint8_t **out, int
                     decode_image(&r, lin, bw * 16, out[wi]);
                     free(lin);
                     w_out[wi] = (int)w, h_out[wi] = (int)h;
+                    if (srgb_out) srgb_out[wi] = r.srgb;
                     found++;
                 }
             }
@@ -1292,8 +1340,49 @@ int texpatch_ui_rgba_list(const char *const *want, int nwant, uint8_t **out, int
     return found;
 }
 
+int texpatch_ui_rgba_list(const char *const *want, int nwant, uint8_t **out, int *w_out, int *h_out) {
+    return ui_rgba_list(want, nwant, out, w_out, h_out, NULL);
+}
+
 // One of them (NULL: not there)
 uint8_t *texpatch_ui_rgba(const char *want, int *w_out, int *h_out) {
     uint8_t *out;
     return texpatch_ui_rgba_list(&want, 1, &out, w_out, h_out) ? out : NULL;
+}
+
+// The renderers' per-draw tint (translate.c `ltint`: rgb = mix(rgb, t0.rgb * lum^t1.w + t1.rgb * lum, t0.w), on the
+// sampled colour - linear for an sRGB texture) applied to decoded pixels, for our overlays' copies of icons the game
+// draws tinted: the D-pad's Hint Sheet and Escape Bottle (runtime/ui/dpad_overlay.mm).
+static uint8_t lin_srgb(float v) {
+    v = v <= 0.0031308f ? v * 12.92f : 1.055f * powf(v, 1 / 2.4f) - 0.055f;
+    return (uint8_t)(fminf(fmaxf(v, 0), 1) * 255 + 0.5f);
+}
+static void tint_rgba(uint8_t *px, size_t n, bool srgb, const float t[8]) {
+    if (t[3] <= 0) return;
+    for (size_t i = 0; i < n; i++, px += 4) {
+        float g[3];
+        for (int k = 0; k < 3; k++) g[k] = srgb ? srgb_lin(px[k]) : px[k] / 255.0f;
+        float l = g[0] * 0.299f + g[1] * 0.587f + g[2] * 0.114f;
+        for (int k = 0; k < 3; k++) {
+            float o = g[k] + (t[k] * powf(l, t[7]) + t[4 + k] * l - g[k]) * t[3];
+            px[k] = srgb ? lin_srgb(o) : (uint8_t)(fminf(fmaxf(o, 0), 1) * 255 + 0.5f);
+        }
+    }
+}
+
+uint8_t *texpatch_ui_rgba_tinted(const char *want, const float tint[8], int *w_out, int *h_out) {
+    uint8_t *out;
+    bool srgb;
+    if (!ui_rgba_list(&want, 1, &out, w_out, h_out, &srgb)) return NULL;
+    tint_rgba(out, (size_t)*w_out * *h_out, srgb, tint);
+    return out;
+}
+
+uint8_t *texpatch_hint_icon_rgba(const float tint[8], int *w_out, int *h_out) {
+    const Ref *r;
+    uint8_t *canvas = hint_canvas(&r);
+    if (!canvas) return NULL;
+    *w_out = *h_out = HINT_ICON_SIZE;
+    tint_rgba(canvas, (size_t)HINT_ICON_SIZE * HINT_ICON_SIZE, r->srgb, tint);
+    return canvas;
 }

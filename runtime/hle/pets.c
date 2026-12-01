@@ -15,6 +15,7 @@
 
 #include "../hle.h"
 #include "../rando.h"
+#include "../rando/seed.h"
 
 
 #define COMPANION (GA(LIVE_SAVE) + 0x555D)
@@ -31,15 +32,16 @@ static const int kPetComp[NPETS] = {C_ROOSTER, C_MARIN, C_GHOST};  // pets.py OR
 
 static int g_nflags = -1;  // flags.tsv entries read (per seed: read again after an in-place reboot)
 static int g_ghost_item = -1;  // settings.json "ghost-item" (per seed)
+static int g_marin_stays = -1;  // settings.json "marin-stays" (per seed): Marin keeps following after the Walrus
 static int flag_index(const char *name) {
     static char names[64][32];
     static int idx[64];
     if (g_nflags < 0) {
         g_nflags = 0;
-        char p[600], line[128];
-        snprintf(p, sizeof p, "%s/flags.tsv", rando_seed_dir() ? rando_seed_dir() : ".");
-        FILE *f = rando_seed_dir() ? fopen(p, "r") : NULL;
-        while (f && g_nflags < 64 && fgets(line, sizeof line, f)) {
+        char line[128];
+        RandoText f;
+        bool have = rando_seed_dir() && rando_text_open(&f, "flags");
+        while (have && g_nflags < 64 && rando_text_gets(line, sizeof line, &f)) {
             char nm[64];
             int i;
             if (sscanf(line, "%63s %d", nm, &i) == 2) {
@@ -47,7 +49,6 @@ static int flag_index(const char *name) {
                 idx[g_nflags++] = i;
             }
         }
-        if (f) fclose(f);
     }
     for (int i = 0; name && i < g_nflags; i++)
         if (!strcmp(names[i], name)) return idx[i];
@@ -70,15 +71,17 @@ int pets_current(void) { return *(volatile uint8_t *)(uintptr_t)COMPANION; }
 
 static bool ghost_item(void) {
     if (g_ghost_item >= 0) return g_ghost_item;
-    g_ghost_item = 0;
-    char p[600], buf[16384];
-    snprintf(p, sizeof p, "%s/settings.json", rando_seed_dir() ? rando_seed_dir() : ".");
-    FILE *f = rando_seed_dir() ? fopen(p, "r") : NULL;
-    if (!f) return false;
-    size_t n = fread(buf, 1, sizeof buf - 1, f);
-    fclose(f);
-    buf[n] = 0;
-    return g_ghost_item = strstr(buf, "\"ghost-item\": true") != NULL;
+    g_ghost_item = g_marin_stays = 0;
+    if (!rando_seed_dir()) return false;
+    g_marin_stays = rando_setting("marin-stays");
+    return g_ghost_item = rando_setting("ghost-item");
+}
+
+// story flag after which companion c can't be called back (Marin: none in "marin-stays" seeds, pets.py)
+static bool marin_stays(void) { return ghost_item(), g_marin_stays > 0; }  // (read with "ghost-item")
+static const char *gone_flag(int c) {
+    if (c == C_MARIN && marin_stays()) return NULL;
+    return kComp[c].gone;
 }
 
 // Items-page Ghost slot: -1 none (not an item in this seed / not found), 0 found, 1 laid to rest and his Owl's
@@ -93,7 +96,7 @@ int pets_callable(int out[5]) {
     int n = 0;
     for (int c = C_BOWWOW; c <= C_ROOSTER; c++)
         if (pets_current() == c || (flag_get(kComp[c].found) && !(c == C_GHOST && ghost_item()) &&
-                                    !(kComp[c].gone && flag_get(kComp[c].gone))))
+                                    !(gone_flag(c) && flag_get(gone_flag(c)))))
             out[n++] = c;
     return n;
 }
@@ -137,13 +140,7 @@ static bool companion_allowed(const char *lv, int c) {
     if ((c == C_BOWWOW && !strcmp(lv, "MadamHouse")) || (c == C_MARIN && !strcmp(lv, "CraneGame"))) return false;
     if (strncmp(lv, "Lv", 2)) return true;
     if (g_bad_pets < 0) {
-        char p[600], buf[16384];
-        snprintf(p, sizeof p, "%s/settings.json", rando_seed_dir() ? rando_seed_dir() : ".");
-        FILE *f = rando_seed_dir() ? fopen(p, "r") : NULL;
-        size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
-        if (f) fclose(f);
-        buf[n] = 0;
-        g_bad_pets = strstr(buf, "\"bad-pets\": true") != NULL;
+        g_bad_pets = rando_seed_dir() && rando_setting("bad-pets");
     }
     return g_bad_pets;
 }
@@ -165,6 +162,10 @@ void pets_game_tick(Cpu *c) {
             }
         }
     }
+    // A rooster revived the vanilla way (seeds without the pet item) is found too: the Hint Sheet and the tracker
+    // count him by this flag, and the companion slot can call him back after a swap (issue #822)
+    if (pets_current() == C_ROOSTER && game_in_play() && !flag_get(kComp[C_ROOSTER].found))
+        flag_put(kComp[C_ROOSTER].found, true), LOG("[pets] the Flying Rooster follows Link: marked found\n");
     if (!g_swap || !game_in_play() || inventory_items_cursor() >= 0) return;
     g_swap = 0;
     uint64_t scene = LD64(GA(GAME_MGR)), player = scene ? LD64(scene + 0x4b8) : 0, ps = LD64(GA(PLAYER_STATUS_PTR));
@@ -301,4 +302,4 @@ int rt_pet_item(int n) {
 }
 
 // (seed switch: the next seed's flags.tsv and settings)
-RT_ON_RESET(pets_reset) { g_nflags = -1, g_ghost_item = -1, g_bad_pets = -1, g_swap = 0, g_slot = -1; }
+RT_ON_RESET(pets_reset) { g_nflags = -1, g_ghost_item = -1, g_marin_stays = -1, g_bad_pets = -1, g_swap = 0, g_slot = -1; }

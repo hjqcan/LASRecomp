@@ -47,14 +47,30 @@ int rt_romfs_missing;
 const char *rando_seed_dir(void) { return NULL; }
 bool romfs_layout(const char *p, RomfsLayout *l, char *why, size_t n) { abort(); }
 bool rando_romfs_override(const char *p, char *out, size_t n) { abort(); }
+// (no seed here: the seed build and its record are never reached)
+const RandoSeed *rando_seed(void) { return NULL; }
+char *rando_seed_decisions_json(const RandoSeed *s, size_t *len) { (void)s, (void)len; return NULL; }
+bool rando_seed_has_table(const RandoSeed *s, const char *t) { (void)s, (void)t; return false; }
+bool rando_build_seed(const char *j, size_t l, RandoGameRead r, RandoGameList li, void *c) { (void)j, (void)l, (void)r, (void)li, (void)c; return false; }
+void rando_build_clear(void) {}
+const uint8_t *rando_built_file(const char *p, size_t *size) { (void)p, (void)size; return NULL; }
+bool rando_built_deferred(const char *p, uint64_t *size) { (void)p, (void)size; return false; }
+bool rando_built_has(const char *p) { (void)p; return false; }
+size_t rando_built_read(const char *p, uint64_t off, uint8_t *dst, size_t len) { (void)p, (void)off, (void)dst, (void)len; return 0; }
+size_t rando_built_count(void) { return 0; }
+const char *rando_built_path(size_t i) { (void)i; return NULL; }
 void romfs_file_read_hook(const char *p) { abort(); }
 void enemy_random_filter(const char *p, uint64_t off, uint8_t *d, uint64_t n) {}
 void rt_fatal_msg(const char *fmt, ...) { abort(); }
 void rt_fatal_trace(void) { abort(); }
 void save_editor_file_read(const char *p, uint64_t a, int64_t o, int64_t n) {}
+void weather_cycle_save_read(const char *p, uint64_t a, int64_t o, int64_t n) {}  // (runtime/nvn/weather_cycle.c)
+void weather_cycle_save_written(const char *p, uint64_t a, int64_t o, int64_t n) {}
+void dpad_items_save_read(const char *p, uint64_t a, int64_t o, int64_t n) {}  // (runtime/hle/dpad_items.c)
+void dpad_items_save_written(const char *p, uint64_t a, int64_t o, int64_t n) {}
 void pace_hitch(const char *why) {}  // (runtime/nvn/pace.c: a save commit is a stall)
 static int notices;  // save-failed warnings shown (fs.c tells the player once per run)
-void plat_notice(const char *text) { notices++; }
+void menu_save_failed(const char *folder) { notices++; }
 #ifdef __linux__
 void plat_os_write(uint64_t addr, uint64_t size) { (void)addr; (void)size; }  // (fs.c's file reads: no soft write tracking here)
 #endif
@@ -70,7 +86,10 @@ const GameAddrs *g_ga = &test_ga;
 const GameVersion *game_version(void) { return NULL; }
 uint64_t game_romfs_bytes(const GameVersion *v) { return 0; }
 GameRomfsCheck *game_romfs_check_begin(const GameVersion *v) { return NULL; }
-bool game_romfs_check_file(GameRomfsCheck *c, const char *rel, uint64_t size) { return true; }
+bool game_romfs_check_file(GameRomfsCheck *c, const char *rel, uint64_t size, uint64_t *bytes) {
+    if (bytes) *bytes += size;
+    return true;
+}
 int game_romfs_check_end(GameRomfsCheck *c) { return 0; }
 bool game_romfs_exefs_copy(const char *game_dir, const char *rel, uint64_t size) { return false; }
 __attribute__((constructor)) static void test_ga_init(void) { test_ga.LIVE_SAVE = (uintptr_t)live_save; }

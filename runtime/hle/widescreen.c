@@ -1,4 +1,4 @@
-// Widescreen: the camera code's 16:9 aspect literal loads are patched (tools/patches.py) to call
+// Widescreen: the camera code's 16:9 aspect literal loads are patched (runtime/gen/patches.cpp) to call
 // rt_aspect_site(); the renderer sets the wide factor (output aspect / 16:9) each frame.
 #include "../game_addresses.h"
 #include <string.h>
@@ -97,7 +97,7 @@ float rt_cull_aspect(float orig) {
     return rt_aspect_site(6) * (orig > 0.1f && orig < 10.0f ? orig / (16.0f / 9.0f) : 1.0f);
 }
 
-// Sky and sea pieces past the north edge (tools/patches.py SKYSEA_BOX_SITES): a piece shows while Link is within
+// Sky and sea pieces past the north edge (runtime/gen/patches.cpp SKYSEA_BOX_SITES): a piece shows while Link is within
 // its reach plus half a 16:9 view (7.5). A wider view reaches further: half its extra width, doubled for the far
 // (top) edge of the perspective view, where the sky is.
 float rt_skysea_margin(void) {
@@ -116,7 +116,7 @@ float rt_fovy(float orig) {
     return degrees ? wide * 180.0f / (float)M_PI : wide;
 }
 
-// Interiors: the indoor shadow setup runs while an interior is rendered (tools/patches.py).
+// Interiors: the indoor shadow setup runs while an interior is rendered (runtime/gen/patches.cpp).
 static uint64_t g_indoor_frame;
 float rt_indoor_aspect(void) {
     extern uint64_t renderer_present_count(void);
@@ -225,11 +225,18 @@ uint64_t game_camera_zone(void) {
     return current_zone(lo, hi, &id) ? LD64(LD64(GA(SDK_SYSTEM_OBJECT)) + 0x680) : 0;
 }
 
+// The camera zone's id (a dungeon room, an interior; Show advanced information's "where you are"); false: none
+bool game_camera_zone_id(uint32_t *id) {
+    float lo[3], hi[3];
+    return current_zone(lo, hi, id);
+}
+
 // Horizontal crop (uv of the wide image): ROOM_CROP for a room wider than one screen (u0..u1), ROOM_BOX for a
 // single-screen room (16:9 box), ROOM_FULL when the zone doesn't match the camera (no box: the game's camera clamps
 // for the wide view, so a 16:9 box around a stale zone's centre cut Link out - user 2026-10-09), ROOM_KEEP when
 // there's no recent scene camera (keep the last choice; after half a second without one, e.g. menus: box).
 enum { ROOM_KEEP, ROOM_BOX, ROOM_CROP, ROOM_FULL };
+const char *game_level_name(void);
 static int room_crop(uint64_t frame, double shape, float *u0, float *u1) {
     float lo[3], hi[3];
     uint32_t id;
@@ -263,8 +270,10 @@ static int room_crop(uint64_t frame, double shape, float *u0, float *u1) {
         // holds whole shows black on both sides.
         float ndc[2];
         r = ROOM_CROP;
+        // The fishing pond is built 3 units past its zone's west edge (x -12), which its fixed camera never shows at 16:9
+        float west = side && !strcmp(game_level_name(), "FishingPond") ? 3.0f : 0.0f;
         for (int e = 0; e < 2; e++) {
-            float x = e ? cmax + mid16 : cmin - mid16;
+            float x = e ? cmax + mid16 : cmin - mid16 - west;
             float w = r3[0] * x + r3[1] * c[1] + r3[2] * c[2] + r3[3];
             if (!(w > 0.01f)) return ROOM_KEEP;
             ndc[e] = (r0[0] * x + r0[1] * c[1] + r0[2] * c[2] + r0[3]) / w;
@@ -300,11 +309,16 @@ void widescreen_present_crop(uint64_t frame, double shape, float crop[4], double
         if (game_in_play()) room_crop(frame, shape, &a, &b);
     }
     if (shape == 1.0 || !widescreen_frame_boxed(frame)) return;
+    extern void hud_corners_note_crop(uint64_t frame, float u0, float u1, float v0, float v1);
+    extern bool hud_corners_shown_whole(uint64_t frame);
     if (shape < 1.0) {
+        hud_corners_note_crop(frame, 0, 1, (float)((1.0 - shape) / 2), (float)((1.0 + shape) / 2));
+        if (hud_corners_shown_whole(frame)) return;  // (phones and tablets: the HUD in the bars, runtime/hle/hud_corners.c)
         crop[1] = (float)((1.0 - shape) / 2); crop[3] = (float)shape;
         double nh = *vh * shape; *vy += (*vh - nh) / 2; *vh = nh;
         return;
     }
+    double full_vx = *vx, full_vw = *vw;
     static int mode = ROOM_BOX;
     float u0 = 0, u1 = 1;
     static float k0, k1;  // (ROOM_KEEP: the last target)
@@ -323,8 +337,11 @@ void widescreen_present_crop(uint64_t frame, double shape, float crop[4], double
         cu0 = u0, cu1 = u1;
     }
     last = frame;
+    // (phones: the HUD at the screen corners, in the bars: the bars were cleared after the scene, runtime/hle/hud_corners.c)
+    hud_corners_note_crop(frame, cu0, cu1, 0, 1);
     crop[0] = cu0, crop[2] = cu1 - cu0;
     *vx += *vw * cu0, *vw *= cu1 - cu0;
+    if (hud_corners_shown_whole(frame)) crop[0] = 0, crop[2] = 1, *vx = full_vx, *vw = full_vw;
 }
 
 // Current level name for logs ("-" when not in play).

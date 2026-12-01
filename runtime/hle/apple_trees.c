@@ -21,6 +21,7 @@
 
 #include "../hle.h"
 #include "../rando.h"
+#include "../rando/seed.h"
 
 #define T_APPLE 0x136
 #define T_GREEN_APPLE 0x135
@@ -76,9 +77,11 @@ static int load(void) {
         int n = 0;
         const char *dir = rando_seed_dir();
         char path[512], line[1024];
-        snprintf(path, sizeof path, "%s/apple_trees.tsv", dir ? dir : ".");
-        FILE *f = dir ? fopen(path, "r") : NULL;
-        while (f && fgets(line, sizeof line, f) && n < MAXROWS) {
+        snprintf(path, sizeof path, "%s: apple_trees", dir ? dir : ".");
+        RandoText f;
+        bool have = dir && rando_text_open(&f, "apple_trees");
+        while (have && rando_text_gets(line, sizeof line, &f) && n < MAXROWS) {
+            line[strcspn(line, "\r\n")] = 0;  // (Windows seeds: CRLF lines, read in binary mode)
             if (line[0] == '#') continue;
             char *col[18], *save = NULL;
             int nc = 0;
@@ -101,7 +104,6 @@ static int load(void) {
             r->tree = t;
             g_trees[t].row[r->slot] = n++;
         }
-        if (f) fclose(f);
         if (n) LOG("[apples] %d apple tree slots hold the seed's items (%d trees)\n", n, g_ntrees);
         __atomic_store_n(&g_nrows, n, __ATOMIC_RELEASE);
     }
@@ -145,7 +147,7 @@ static bool apple_pos(uint64_t a, float out[3]) {
     return true;
 }
 
-static void kill(Cpu *c, uint64_t a) {
+static void apple_kill(Cpu *c, uint64_t a) {
     uint64_t saved[31], sp = c->sp, pc = c->pc;
     memcpy(saved, c->x, sizeof saved);
     c->x[0] = a;
@@ -213,14 +215,14 @@ void apple_trees_tick(Cpu *c, uint64_t frame) {
             bool done = flags_ext_get(r->flag_idx) || shell_spot_out(r->name);  // (found, or its item still out)
             if (done) {
                 if (live(a)) {
-                    kill(c, a);
+                    apple_kill(c, a);
                     LOG("[apples] %s: %s - its apple taken away\n", r->name,
                         flags_ext_get(r->flag_idx) ? "found" : "item still out");
                 }
                 continue;
             }
             if (bonk) {  // (no item hanging: it flies out from the falling apple)
-                if (live(a) && apple_pos(a, at) && shell_spot_launch(c, r->name, at, zone_near(at), LD64(tree + 0x48), LD64(tree + 0x50))) kill(c, a);
+                if (live(a) && apple_pos(a, at) && shell_spot_launch(c, r->name, at, zone_near(at), LD64(tree + 0x48), LD64(tree + 0x50))) apple_kill(c, a);
                 continue;
             }
             if (!tr->has_foot && live(a) && apple_pos(a, at)) tr->has_foot = foot_of(at, tr);
@@ -230,7 +232,7 @@ void apple_trees_tick(Cpu *c, uint64_t frame) {
                 float p[3] = {tr->foot[0] + k_hang[k][0], tr->foot[1] + k_hang[k][1], tr->foot[2] + k_hang[k][2]};
                 shell_spot_hang(c, r->name, p, tr->zone, LD64(tree + 0x48), LD64(tree + 0x50));
             }
-            if (live(a) && shell_spot_hanging(r->name, at)) kill(c, a);
+            if (live(a) && shell_spot_hanging(r->name, at)) apple_kill(c, a);
         }
     }
 }

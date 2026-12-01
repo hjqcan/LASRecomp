@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory() as temporary:
     bindings = (ROOT/'runtime/hle/bindings.c').read_text(encoding='utf-8')
     prompt_source = root/'prompts.c'
     prompt_source.write_text('#include <stdlib.h>\n#include <string.h>\n'
-                             '#include "input_bind.h"\n#include "input_prompt.h"\n#include "settings.h"\n' +
+                             '#include "i18n_mark.h"\n#include "input_bind.h"\n#include "input_prompt.h"\n#include "settings.h"\n' +
                              textures[textures.index('enum { R_A'):textures.index('typedef struct {')] +
                              textures[textures.index('static int prompt_style('):textures.index('static uint32_t labels_hash(')] +
                              bindings[bindings.index('const char *bind_pad_label('):bindings.index('const char *bind_key_label(')])

@@ -7,7 +7,7 @@
 //
 // Why the third bottle: it is a real inventory item, so it gets an item-page slot, X / Y assignment and the game's own
 // "may Link use an item now?" rules for free: the use is caught in the game's predicate for that slot
-// (tools/patches.py BOTTLE3_USE_SITE), which only runs while Link is free to act - no cutscene, dialog, menu, level
+// (runtime/gen/patches.cpp BOTTLE3_USE_SITE), which only runs while Link is free to act - no cutscene, dialog, menu, level
 // or room transition. A bottle that never swings never catches anything, so it stays empty. Not usable in boss arenas
 // (rect per arena below: the fight would be left half done) or Dampe's chambers (chamber.c keeps run state): there it
 // does nothing (no swing either: a fairy caught in it would turn it into a fairy bottle).
@@ -22,6 +22,7 @@
 
 #include "../hle.h"
 #include "../rando.h"
+#include "../rando/seed.h"
 
 // GA(PLAYER_STATUS_PTR): PlayerStatus*: level name at +0, inventory bits at +0xa8
 extern uint64_t renderer_present_count(void);
@@ -57,16 +58,8 @@ static bool active(void) {
     const char *e = getenv("LARECOMP_ESCAPE");
     if (e) return on = atoi(e) != 0;
     on = 0;
-    const char *dir = rando_seed_dir();
-    if (!dir) return false;
-    char path[512], buf[16384];
-    snprintf(path, sizeof path, "%s/settings.json", dir);
-    FILE *f = fopen(path, "r");
-    if (!f) return false;
-    size_t n = fread(buf, 1, sizeof buf - 1, f);
-    fclose(f);
-    buf[n] = 0;
-    on = strstr(buf, "\"escape-bottle\": true") != NULL;  // (older seeds: three normal bottles)
+    if (!rando_seed_dir() || !rando_seed()) return false;
+    on = rando_setting("escape-bottle");  // (older seeds: three normal bottles)
     LOG("[escape] Escape Bottle %s\n", on ? "on" : "off");
     return on;
 }
@@ -162,6 +155,11 @@ static void bomb_bag_tint(float tint[8]) {
     memcpy(tint, navy, sizeof navy);
 }
 
+static const float kGold[8] = {1.30f, 0.86f, 0.16f, 1.0f, 0.12f, 0.05f, 0.0f, 1.25f};  // (UI: unlit, 0-1; deep gold)
+
+// The icon's tint alone (the D-pad's copy: runtime/ui/dpad_overlay.mm)
+void escape_bottle_icon_tint(float tint[8]) { memcpy(tint, kGold, sizeof kGold); }
+
 void escape_bottle_tint(int kind, const float *ui, uint32_t ui_size, float tint[8]) {
     extern bool hint_sheet_tint(int kind, const float *ui, uint32_t ui_size, float tint[8]);
     if (hint_sheet_tint(kind, ui, ui_size, tint) || kind == 5) return;  // (the Hint Sheet: runtime/hle/hint_sheet.c)
@@ -189,9 +187,11 @@ void escape_bottle_tint(int kind, const float *ui, uint32_t ui_size, float tint[
     if (!owned || !ui || ui_size < 24 * 4) return;
     float x = ui[19], y = ui[23];
     bool on = fabsf(x - 436) < 24 && fabsf(y + 67) < 24;
-    if (LD8(ps + 0xa2) == 0xf) on |= fabsf(x - 476) < 24 && fabsf(y - 296) < 24;
-    if (LD8(ps + 0xa3) == 0xf) on |= fabsf(x - 571) < 24 && fabsf(y - 310) < 24;
+    extern float hud_corners_right(void);  // (phones: the HUD at the screen corners, runtime/hle/hud_corners.c)
+    extern float hud_corners_up(void);
+    float hx = x - hud_corners_right(), hy = y - hud_corners_up();
+    if (LD8(ps + 0xa2) == 0xf) on |= fabsf(hx - 476) < 24 && fabsf(hy - 296) < 24;
+    if (LD8(ps + 0xa3) == 0xf) on |= fabsf(hx - 571) < 24 && fabsf(hy - 310) < 24;
     if (!on) return;
-    static const float gold[8] = {1.30f, 0.86f, 0.16f, 1.0f, 0.12f, 0.05f, 0.0f, 1.25f};  // (UI: unlit, 0-1; deep gold)
-    memcpy(tint, gold, sizeof gold);
+    escape_bottle_icon_tint(tint);
 }

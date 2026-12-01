@@ -6,7 +6,7 @@
 // (tools/rando/quick_pickups.py); for those the runtime does the same steps itself and removes the item actor, and
 // the event is never requested. Everything else (an item-get cutscene, a message, a trap) keeps its event.
 //
-// ACTOR_EVENT_SITE (tools/patches.py; main+0x94a568 in main+0x94a510, an actor's AI starting one of its events, right
+// ACTOR_EVENT_SITE (runtime/gen/patches.cpp; main+0x94a568 in main+0x94a510, an actor's AI starting one of its events, right
 // before it builds the event request): x20 = the AI, [AI + 0x58] = its actor, the entry name ($2 of a SinkingSword
 // item actor: its location) resolved at [x29 - 0x40] (pointer, length). The skip target is the function's no-event
 // return.
@@ -18,12 +18,16 @@
 
 #include "../hle.h"
 #include "../rando.h"
+#include "../rando/seed.h"
 
 typedef struct { char entry[48]; int flag, item, count, index; char se[40]; } Quick;
 static Quick *g_q;
 static int g_nq;
 static char g_seed[512];
-static struct { uint64_t actor, frame; } g_done[8];  // actors given here lately (a repeat request: nothing again)
+// items given here lately, by their entry (a repeat request while the item goes: nothing again). Not by the actor's
+// address: a freed item's memory is soon a new item's (the next bush cut), and a touch of that one within the window
+// gave nothing - Link had to run over it again (user, beta 6 bushsanity)
+static struct { const Quick *q; uint64_t frame; } g_done[8];
 static unsigned g_done_at;
 
 RT_ON_RESET(quick_pickup_reset) {
@@ -35,19 +39,18 @@ static void load(const char *dir) {
     free(g_q);
     g_q = NULL, g_nq = 0;
     char p[600];
-    snprintf(p, sizeof p, "%s/quick_pickups.tsv", dir);
-    FILE *f = fopen(p, "r");
-    if (!f) return;
+    snprintf(p, sizeof p, "%s: quick_pickups", dir);
+    RandoText f;
+    if (!rando_text_open(&f, "quick_pickups")) return;
     int cap = 0;
     char line[256];
-    while (fgets(line, sizeof line, f)) {
+    while (rando_text_gets(line, sizeof line, &f)) {
         Quick q;
         if (sscanf(line, "%47[^\t]\t%d\t%d\t%d\t%d\t%39s", q.entry, &q.flag, &q.item, &q.count, &q.index, q.se) != 6) continue;
         if (q.se[0] == '-') q.se[0] = 0;
         if (g_nq == cap) g_q = realloc(g_q, sizeof *g_q * (size_t)(cap = cap ? cap * 2 : 512));
         g_q[g_nq++] = q;
     }
-    fclose(f);
     LOG("[quick] %d quick pickups in %s\n", g_nq, p);
 }
 
@@ -81,11 +84,20 @@ int rt_actor_event(Cpu *c) {
     extern uint64_t renderer_present_count(void);
     uint64_t frame = renderer_present_count();
     for (unsigned i = 0; i < sizeof g_done / sizeof g_done[0]; i++)
-        if (g_done[i].actor == actor && frame - g_done[i].frame < 120) return 2;  // (given; it goes with this frame)
-    unsigned slot = g_done_at++ % (sizeof g_done / sizeof g_done[0]);
-    g_done[slot].actor = actor, g_done[slot].frame = frame;
-
+        if (g_done[i].q == q && frame - g_done[i].frame < 120) return 2;  // (given; it goes with this frame)
     Cpu saved = *c;  // (the game's registers as they were: the skip returns from the function)
+    extern bool flags_ext_get(int idx);
+    if (q->flag >= 0 && flags_ext_get(q->flag)) {  // taken before: this one only goes (nothing given twice)
+        c->x[0] = actor;
+        guest_call(c, GA(ACTOR_KILL));
+        *c = saved;
+        LOG("[quick] f%llu %.*s: flag %d already set - removed, nothing given\n", (unsigned long long)frame, (int)len,
+            (const char *)(uintptr_t)name, q->flag);
+        return 2;
+    }
+    unsigned slot = g_done_at++ % (sizeof g_done / sizeof g_done[0]);
+    g_done[slot].q = q, g_done[slot].frame = frame;
+
     if (q->flag >= 0) {  // EventFlags.SetFlag
         extern void flags_put(int idx, bool on);
         flags_put(q->flag, true);

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <shellapi.h>
+#include <psapi.h>  // (K32GetProcessMemoryInfo: in kernel32, no psapi.lib)
 #include <timeapi.h>
 #include <io.h>
 #include <wchar.h>
@@ -12,6 +13,15 @@
 #include "../platform.h"
 
 void rt_crash_explain(char *out, size_t n, const char *log_path);  // runtime/crash_explain.c
+
+// The faulting instruction and stack pointer in an exception's CONTEXT (its registers differ per arch)
+#if defined(__aarch64__) || defined(_M_ARM64)
+#define CTX_PC(c) ((c)->Pc)
+#define CTX_SP(c) ((c)->Sp)
+#else
+#define CTX_PC(c) ((c)->Rip)
+#define CTX_SP(c) ((c)->Rsp)
+#endif
 
 // ---- guest address space
 // The window is reserved up front and committed per region (plat_commit from the loader / kernel). Anything
@@ -42,7 +52,7 @@ static LONG CALLBACK vectored_handler(EXCEPTION_POINTERS *ep) {
     uint64_t fa = er->ExceptionInformation[1];
     // (not for an execute fault: on a read-write page, retrying it would fault again forever)
     if (er->ExceptionInformation[0] != EXCEPTION_EXECUTE_FAULT && lazy_commit(fa)) return EXCEPTION_CONTINUE_EXECUTION;
-    if (g_report_crashes && rt_fault_watch(fa, ep->ContextRecord->Rip)) return EXCEPTION_CONTINUE_EXECUTION;
+    if (g_report_crashes && rt_fault_watch(fa, CTX_PC(ep->ContextRecord))) return EXCEPTION_CONTINUE_EXECUTION;
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -145,6 +155,11 @@ static BOOL CALLBACK tsc_calibrate(PINIT_ONCE o, PVOID p, PVOID *c) {
     return TRUE;
 }
 #endif
+uint64_t plat_mem_used_bytes(void) {  // (private bytes: Task Manager's Memory column)
+    PROCESS_MEMORY_COUNTERS_EX pm = {.cb = sizeof pm};
+    return K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&pm, sizeof pm) ? pm.PrivateUsage : 0;
+}
+
 uint64_t plat_thread_cpu_ns(void) {
 #if defined(__x86_64__) || defined(_M_X64)
     InitOnceExecuteOnce(&tsc_once, tsc_calibrate, NULL, NULL);
@@ -379,10 +394,53 @@ static void prune_logs(const char *dir) {
     free(logs);
 }
 
+// Started by RecompLauncher: it keeps our stderr (a pipe) as its own game output file, which players send with their
+// reports, and its crash report looks for lasrecomp.log next to the exe. The log takes stderr as for a GUI launch, and
+// a thread copies each new line of it into the launcher's stream. Following the file (rather than a pipe in front of
+// it) keeps every line in the log even when the process dies before the copy; a relaunched game (plat_exec) writes
+// the same file while this process waits, so its lines reach the stream too.
+static HANDLE g_tee_out = INVALID_HANDLE_VALUE, g_tee_log = INVALID_HANDLE_VALUE;
+static SRWLOCK g_tee_lock = SRWLOCK_INIT;
+
+// Copy what the log has that the stream hasn't yet. wait: false from a crash (the copying thread may be the one that
+// crashed, holding the lock).
+static void log_tee_drain(bool wait) {
+    if (g_tee_log == INVALID_HANDLE_VALUE) return;
+    fflush(stderr);
+    if (wait) AcquireSRWLockExclusive(&g_tee_lock);
+    else if (!TryAcquireSRWLockExclusive(&g_tee_lock)) return;
+    char buf[16384];
+    DWORD r, w;
+    while (ReadFile(g_tee_log, buf, sizeof buf, &r, NULL) && r)
+        for (char *p = buf; r; p += w, r -= w)
+            if (!WriteFile(g_tee_out, p, r, &w, NULL) || !w) goto done;  // (the launcher went away: the log has it all)
+done:
+    ReleaseSRWLockExclusive(&g_tee_lock);
+}
+
+static DWORD WINAPI log_tee_thread(void *arg) {
+    (void)arg;
+    for (;;) {
+        log_tee_drain(true);
+        Sleep(50);
+    }
+    return 0;
+}
+
+static void log_tee_start(HANDLE out) {
+    g_tee_log = CreateFileA(g_log_path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (g_tee_log == INVALID_HANDLE_VALUE) { CloseHandle(out); return; }
+    g_tee_out = out;
+    HANDLE t = CreateThread(NULL, 0, log_tee_thread, NULL, 0, NULL);
+    if (t) CloseHandle(t);
+}
+
 // NTFS can give the newest session both names, keeping lasrecomp.log current even after a crash. On filesystems
 // without hard links, copy on exit instead. The unique session header identifies who owns the latest report;
 // creation times can collide for simultaneous launches. The startup mutex also covers this replacement.
 static void publish_log(void) {
+    log_tee_drain(true);
     if (!g_log_path[0] || !lock_logs()) return;
     fflush(stdout); fflush(stderr);
     HANDLE latest = CreateFileA(g_log_latest, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -400,13 +458,53 @@ static void publish_log(void) {
     ReleaseMutex(g_log_mutex);
 }
 
-static void log_to_file_without_console(void) {
-    // An inherited pipe/file (tools, terminal) is already somewhere useful. Only the GUI launch needs redirecting.
-    // A relaunched game must still join its GUI session and publish its fallback copy on exit.
-    const char *inherited = getenv("LASRECOMP_LOG_FILE");
-    bool fresh = !inherited || !*inherited;
+// Command-line runs (plat_cli_begin, runtime/platform.h). The release exe is a GUI-subsystem program: started from a
+// console it gets no standard handles, so it attaches to the parent's console and writes there; an inherited pipe or
+// file (a script capturing it) is kept as it is. Either way the session log below takes stderr, as for the GUI launch.
+static HANDLE g_cli_out = INVALID_HANDLE_VALUE;
+static bool g_cli, g_cli_console, g_cli_attached;  // (attached: stderr never reaches that console)
+
+void plat_cli_begin(void) {
+    g_cli = true;
     HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
-    if (fresh && err && err != INVALID_HANDLE_VALUE && GetFileType(err) != FILE_TYPE_UNKNOWN) return;
+    if (err && err != INVALID_HANDLE_VALUE && GetFileType(err) != FILE_TYPE_UNKNOWN) {
+        if (!DuplicateHandle(GetCurrentProcess(), err, GetCurrentProcess(), &g_cli_out, 0, FALSE, DUPLICATE_SAME_ACCESS))
+            g_cli_out = INVALID_HANDLE_VALUE;
+    } else if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        g_cli_attached = true;
+        g_cli_out = CreateFileA("CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                OPEN_EXISTING, 0, NULL);
+    }
+    DWORD mode;
+    g_cli_console = g_cli_out != INVALID_HANDLE_VALUE && GetConsoleMode(g_cli_out, &mode);
+}
+
+bool plat_cli_write(const char *s, size_t n) {
+    if (g_cli_out == INVALID_HANDLE_VALUE || (!g_log_path[0] && !g_cli_attached)) return false;
+    while (n) {
+        DWORD w = 0;
+        if (!WriteFile(g_cli_out, s, (DWORD)n, &w, NULL) || !w) break;
+        s += w;
+        n -= w;
+    }
+    return true;
+}
+
+bool plat_cli_tty(void) { return g_cli_console && (g_log_path[0] || g_cli_attached); }
+
+static void log_to_file_without_console(void) {
+    // An inherited pipe/file (tools, terminal) is already somewhere useful. Only the GUI launch needs redirecting,
+    // and RecompLauncher's, which gets the log's lines as well (log_tee_drain).
+    // A relaunched game must still join its GUI session and publish its fallback copy on exit.
+    const char *inherited = getenv("LASRECOMP_LOG_FILE"), *rl = getenv("RECOMPLAUNCHER");
+    bool fresh = !inherited || !*inherited, launcher = rl && *rl && strcmp(rl, "0");
+    HANDLE err = GetStdHandle(STD_ERROR_HANDLE), tee = INVALID_HANDLE_VALUE;
+    if (fresh && !g_cli && err && err != INVALID_HANDLE_VALUE && GetFileType(err) != FILE_TYPE_UNKNOWN) {
+        if (!launcher) return;
+        // (before freopen below closes the inherited handle)
+        if (!DuplicateHandle(GetCurrentProcess(), err, GetCurrentProcess(), &tee, 0, FALSE, DUPLICATE_SAME_ACCESS))
+            return;
+    }
     char dir[MAX_PATH];
     DWORD n = GetModuleFileNameA(NULL, dir, sizeof dir);
     if (!n || n >= sizeof dir) return;
@@ -474,40 +572,33 @@ static void log_to_file_without_console(void) {
     }
     atexit(publish_log);
     ReleaseMutex(g_log_mutex);
+    if (tee != INVALID_HANDLE_VALUE) log_tee_start(tee);
 }
 
 // The recompiled game code is built for x86-64-v3 (Makefile GENARCH: AVX2, FMA, BMI2): say so instead of crashing
-// with an illegal instruction on an older CPU.
+// with an illegal instruction on an older CPU. ARM64 runs the guest's FP/SIMD as its own instructions: nothing to check.
 static void require_cpu(void) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+    return;
+#else
     __builtin_cpu_init();
     if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") && __builtin_cpu_supports("bmi2")) return;
-    MessageBoxA(NULL, "LAS Recomp needs a CPU with AVX2 (Intel Haswell / 2013 or newer, AMD Excavator / Zen or newer).",
-                "LAS Recomp", MB_ICONERROR | MB_OK);
+    MessageBoxA(NULL, "ReAwakening needs a CPU with AVX2 (Intel Haswell / 2013 or newer, AMD Excavator / Zen or newer).",
+                "ReAwakening", MB_ICONERROR | MB_OK);
     ExitProcess(1);
+#endif
 }
 
 // Fatal error (rt_fatal_trace): what happened in plain words (runtime/crash_explain.c) in a message box, when there is
 // no console; the technical lines stay in the log.
 void plat_fatal_notice(void) {
+    log_tee_drain(false);
     publish_log();
     char text[1600];
     rt_crash_explain(text, sizeof text, g_log_path);
     if (!g_log_path[0]) return;
     fflush(stderr);
-    MessageBoxA(NULL, text, "LAS Recomp", MB_ICONERROR | MB_OK);
-}
-
-static DWORD WINAPI notice_thread(LPVOID text) {
-    MessageBoxA(NULL, text, "LAS Recomp", MB_ICONWARNING | MB_OK);
-    free(text);
-    return 0;
-}
-void plat_notice(const char *text) {
-    if (!g_log_path[0]) return;
-    char *copy = _strdup(text);
-    HANDLE t = copy ? CreateThread(NULL, 0, notice_thread, copy, 0, NULL) : NULL;
-    if (t) CloseHandle(t);
-    else free(copy);
+    MessageBoxA(NULL, text, "ReAwakening", MB_ICONERROR | MB_OK);
 }
 
 bool plat_module_name(uint64_t pc, char *out, size_t n) {
@@ -637,6 +728,7 @@ void plat_exec(char *const argv[]) {
     DWORD code = 1;
     if (!GetExitCodeProcess(pi.hProcess, &code)) code = 1;
     CloseHandle(pi.hProcess);
+    log_tee_drain(true);
     ExitProcess(code);
 }
 
@@ -679,12 +771,16 @@ static LONG WINAPI unhandled_filter(EXCEPTION_POINTERS *ep) {
     uint64_t fa = er->NumberParameters >= 2 ? er->ExceptionInformation[1] : 0;
     char what[48];
     snprintf(what, sizeof what, "exception %08lx", er->ExceptionCode);
+#if defined(__aarch64__) || defined(_M_ARM64)
+    uint64_t lr = ep->ContextRecord->Lr;
+#else
     // x64 has no link register: report the return address on top of the stack (valid at function entry).
     uint64_t lr = 0;
     MEMORY_BASIC_INFORMATION mi;
-    if (VirtualQuery((void *)(uintptr_t)ep->ContextRecord->Rsp, &mi, sizeof mi) && mi.State == MEM_COMMIT)
-        lr = *(uint64_t *)(uintptr_t)ep->ContextRecord->Rsp;
-    rt_fault_report(what, fa, ep->ContextRecord->Rip, lr);
+    if (VirtualQuery((void *)(uintptr_t)CTX_SP(ep->ContextRecord), &mi, sizeof mi) && mi.State == MEM_COMMIT)
+        lr = *(uint64_t *)(uintptr_t)CTX_SP(ep->ContextRecord);
+#endif
+    rt_fault_report(what, fa, CTX_PC(ep->ContextRecord), lr);
 }
 
 void plat_crash_handler_install(void) {
@@ -723,18 +819,7 @@ ssize_t pwrite(int fd, const void *buf, size_t n, off_t off) { return prw(fd, (v
 // ---- child processes
 typedef struct { HANDLE process, job; } WinProcess;
 
-// Control Flow Guard off for one child (plat_spawn_no_cfg), as a process mitigation policy: it wins over the
-// system-wide Exploit protection setting, which the exe's header (tools/pe_no_cfg.py) does not (#337)
-#ifndef PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY
-#define PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY 0x00020007
-#endif
-#ifndef PROCESS_CREATION_MITIGATION_POLICY_CONTROL_FLOW_GUARD_ALWAYS_OFF
-#define PROCESS_CREATION_MITIGATION_POLICY_CONTROL_FLOW_GUARD_ALWAYS_OFF (0x00000002ull << 40)
-#endif
-
-// no_cfg: NULL = a plain start; else *no_cfg = 0 when the child runs with CFG off, or the error that prevented it
-// (then it is started without the policy)
-static PlatProc spawn_child(const char *const argv[], const char *log_path, bool append_log, unsigned long *no_cfg) {
+PlatProc plat_spawn(const char *const argv[], const char *log_path, bool append_log) {
     static __thread char cmd[32768];
     cmd[0] = 0;
     for (int i = 0; argv[i]; i++) append_arg(cmd, sizeof cmd, argv[i]);
@@ -754,34 +839,7 @@ static PlatProc spawn_child(const char *const argv[], const char *log_path, bool
     MultiByteToWideChar(CP_UTF8, 0, argv[0], -1, wprog, MAX_PATH);
     for (wchar_t *p = wprog; *p; p++) if (*p == L'/') *p = L'\\';
     const wchar_t *app = GetFullPathNameW(wprog, MAX_PATH, wfull, NULL) ? wfull : NULL;
-    BOOL ok = FALSE;
-    if (no_cfg) {
-        *no_cfg = ERROR_NOT_SUPPORTED;
-        STARTUPINFOEXW six = {.StartupInfo = si};
-        six.StartupInfo.cb = sizeof six;
-        DWORD64 policy[2] = {PROCESS_CREATION_MITIGATION_POLICY_CONTROL_FLOW_GUARD_ALWAYS_OFF, 0};
-        SIZE_T size = 0;
-        InitializeProcThreadAttributeList(NULL, 1, 0, &size);
-        six.lpAttributeList = size ? (LPPROC_THREAD_ATTRIBUTE_LIST)malloc(size) : NULL;
-        if (!six.lpAttributeList || !InitializeProcThreadAttributeList(six.lpAttributeList, 1, 0, &size)) {
-            *no_cfg = six.lpAttributeList ? GetLastError() : ERROR_NOT_ENOUGH_MEMORY;
-            free(six.lpAttributeList);
-            six.lpAttributeList = NULL;
-        } else if (!UpdateProcThreadAttribute(six.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, policy,
-                                              sizeof policy, NULL, NULL)) {
-            *no_cfg = GetLastError();
-        } else {
-            ok = CreateProcessW(app, wcmd, NULL, NULL, TRUE,
-                                CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, NULL, NULL,
-                                &six.StartupInfo, &pi);
-            *no_cfg = ok ? 0 : GetLastError();  // (older Windows: ERROR_INVALID_PARAMETER; or a policy refuses it)
-        }
-        if (six.lpAttributeList) {
-            DeleteProcThreadAttributeList(six.lpAttributeList);
-            free(six.lpAttributeList);
-        }
-    }
-    if (!ok) ok = CreateProcessW(app, wcmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &si, &pi);
+    BOOL ok = CreateProcessW(app, wcmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &si, &pi);
     if (!ok) fprintf(stderr, "[plat] could not start %s (error %lu)\n", argv[0], GetLastError());
     CloseHandle(log);
     if (!ok) return 0;
@@ -808,17 +866,6 @@ static PlatProc spawn_child(const char *const argv[], const char *log_path, bool
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     return (PlatProc)child;
-}
-
-PlatProc plat_spawn(const char *const argv[], const char *log_path, bool append_log) {
-    return spawn_child(argv, log_path, append_log, NULL);
-}
-
-PlatProc plat_spawn_no_cfg(const char *const argv[], const char *log_path, bool append_log, unsigned long *error) {
-    unsigned long e = 0;
-    PlatProc p = spawn_child(argv, log_path, append_log, &e);
-    if (error) *error = e;
-    return p;
 }
 
 void plat_proc_kill(PlatProc p) {
@@ -849,12 +896,41 @@ int plat_proc_wait(PlatProc p, bool block) {
 // not redirects) are ordinary files and folders. w: a \\?\ path in a 32768-wide buffer, len its length; attr and
 // tag: its FindFirstFile attributes and reparse tag.
 static bool cloud_placeholder(DWORD tag) { return (tag & 0xFFFF0FFF) == 0x9000001A; }  // IO_REPARSE_TAG_CLOUD(_1.._F)
+// A read-only file's name removed without clearing the attribute: a hard link's attributes are its file's, and the
+// data folder's game files are hard links to the player's own (runtime/romfs_build.c) - clearing it there made their
+// files writable. Windows 10 1809 and later; false elsewhere (the caller clears it then).
+#ifndef FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE
+#define FILE_DISPOSITION_FLAG_DELETE 0x1
+#define FILE_DISPOSITION_FLAG_POSIX_SEMANTICS 0x2
+#define FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE 0x10
+typedef struct { DWORD Flags; } FILE_DISPOSITION_INFO_EX;
+#endif
+static bool delete_keep_attributes(const wchar_t *w) {
+    HANDLE h = CreateFileW(w, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                           FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    FILE_DISPOSITION_INFO_EX d = {FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS |
+                                  FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE};
+    bool ok = SetFileInformationByHandle(h, (FILE_INFO_BY_HANDLE_CLASS)21 /* FileDispositionInfoEx */, &d, sizeof d);
+    CloseHandle(h);
+    return ok;
+}
+
 static bool remove_tree_w(wchar_t *w, size_t len, DWORD attr, DWORD tag) {
     bool dir = attr & FILE_ATTRIBUTE_DIRECTORY;
     if ((attr & FILE_ATTRIBUTE_REPARSE_POINT) && !cloud_placeholder(tag))  // junction / symlink: the link only
         return dir ? RemoveDirectoryW(w) != 0 : DeleteFileW(w) != 0;
+    if (!dir) {
+        // (attr is the folder entry's copy, which NTFS updates only for the name a change went through: a file made
+        // read-only through the player's own name still reads as writable here, and DeleteFileW is then refused)
+        if (!(attr & FILE_ATTRIBUTE_READONLY) && DeleteFileW(w)) return true;
+        if (delete_keep_attributes(w)) return true;
+        DWORD now = GetFileAttributesW(w);  // (the file's own; Windows before 10 1809: cleared to delete)
+        if (now != INVALID_FILE_ATTRIBUTES && (now & FILE_ATTRIBUTE_READONLY))
+            SetFileAttributesW(w, now & ~FILE_ATTRIBUTE_READONLY);
+        return DeleteFileW(w) != 0;
+    }
     if (attr & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(w, attr & ~FILE_ATTRIBUTE_READONLY);
-    if (!dir) return DeleteFileW(w) != 0;
     bool ok = true;
     if (len + 3 >= 32768) return false;
     wcscpy(w + len, L"\\*");
@@ -930,23 +1006,24 @@ static bool final_path(const wchar_t *p, wchar_t *out, DWORD n) {
 #endif
 
 // Under one of the OneDrive folders the environment names (personal, work / school), or a cloud file itself
-bool plat_onedrive_synced(const char *dir) {
+const char *plat_cloud_synced(const char *dir) {
     wchar_t w[MAX_PATH], d[1024], r[1024], v[1024];
-    if (MultiByteToWideChar(CP_UTF8, 0, dir, -1, w, MAX_PATH) <= 1 || !final_path(w, d, 1024)) return false;
+    if (MultiByteToWideChar(CP_UTF8, 0, dir, -1, w, MAX_PATH) <= 1 || !final_path(w, d, 1024)) return NULL;
     DWORD a = GetFileAttributesW(d);
     if (a != INVALID_FILE_ATTRIBUTES &&
         (a & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_PINNED | FILE_ATTRIBUTE_UNPINNED)))
-        return true;
+        return "OneDrive";
     static const wchar_t *const vars[] = {L"OneDrive", L"OneDriveConsumer", L"OneDriveCommercial"};
     for (int i = 0; i < 3; i++) {
         DWORD k = GetEnvironmentVariableW(vars[i], v, 1024);
         if (!k || k >= 1024 || !final_path(v, r, 1024)) continue;
         size_t l = wcslen(r);
         if (r[l - 1] == L'\\') l--;  // (a drive's root: "D:\")
-        if (!_wcsnicmp(d, r, l) && (!d[l] || d[l] == L'\\')) return true;
+        if (!_wcsnicmp(d, r, l) && (!d[l] || d[l] == L'\\')) return "OneDrive";
     }
-    return false;
+    return NULL;
 }
 
 // End the process at once, skipping DLL teardown (from an atexit handler, after flushing). Exit status 0.
 void plat_terminate(void) { publish_log(); TerminateProcess(GetCurrentProcess(), 0); }
+void plat_terminate_code(int code) { publish_log(); TerminateProcess(GetCurrentProcess(), (UINT)code); }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # make smoketest (tools/linux/smoketest.sh [AppImage]): release check of the x86-64 AppImage on this machine, in four
-# launches of the AppImage itself (default build/dist/LAS Recomp-<version>-linux-x86_64.AppImage):
+# launches of the AppImage itself (default build/dist/ReAwakening-<version>-linux-x86_64.AppImage):
 #   0. setup, as the start screen's Set up does it: this checkout's extracted/ (exefs, romfs) into an empty data folder,
 #      and the game code built from it with the bundled generator and compiler (runtime/gamebuild.c)
 #   1. start screen: rendered with the game files found ("Game files ready")
@@ -17,7 +17,8 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 REPO=$PWD
 VERSION=$(sed -n 's/^#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
-APP=$(realpath "${1:-build/dist/LAS Recomp-$VERSION-linux-x86_64.AppImage}")
+. tools/dist_name.sh
+APP=$(realpath "${1:-build/dist/$(dist_name "$VERSION")-$VERSION-linux-x86_64.AppImage}")
 SAVE=${LARECOMP_SMOKE_SAVE:-$HOME/.local/share/lasrecomp-smoketest/save}
 O=$REPO/build/smoke
 [ -x "$APP" ] || { echo "smoketest: no AppImage at $APP (make appimage)"; exit 2; }
@@ -139,7 +140,7 @@ else report PASS "no crash, clean exit"; fi
 fps=$(grep -oE '[0-9.]+ fps' "$L" | awk '{s += $1; n++; if ($1 < m || !m) m = $1} END {if (n) printf "%.1f avg, %.1f min", s / n, m}')
 echo "frame rate (2 s samples): $fps" | tee -a "$O/report.txt"
 
-# ---- 4. randomizer: in game, the menu's Randomizer tab generates a seed (the shipped rando-gen helper) and Play Now
+# ---- 4. randomizer: in game, the menu's Randomizer tab generates a seed (natively, in the app) and Play Now
 # switches to it live (in-place reboot); the save is loaded again on the seed. The session ends once Link is in a
 # level on the seed (log), then the seed is deleted. Input keeps loading the save from whatever title screen shows.
 # (LARECOMP_RANDO_GEN_SHOTS is what presses Play Now; its menu screenshots are Metal-only, so none here.)
