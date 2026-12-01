@@ -30,6 +30,9 @@ def build(name, rev, defines):
     base = {k: m.group(1) for k in ('LARECOMP_VERSION', 'LARECOMP_TEST_OF')
             if (m := re.search(r'^#define ' + k + r' (".*?")', src, re.M))}
     base.setdefault('LARECOMP_TEST_OF', '""')
+    defines = dict(defines)
+    if 'LARECOMP_FILE_PLATFORM' in src:  # (from 2026-11-18: the platform in file names, windows-x64 for "windows")
+        defines.setdefault('LARECOMP_FILE_PLATFORM', 'LARECOMP_PLATFORM')
     defs = ''.join(f'#define {k} {v}\n' for k, v in {**base, **defines}.items())
     open(os.path.join(d, 'check.cpp'), 'w').write(f'''#include <stdio.h>
 #include <string.h>
@@ -56,11 +59,12 @@ BUILDS = {f'{t} (any platform)': (t, {}) for t in ('beta_5', 'beta_5.1', 'beta_5
 BUILDS['v0.6.0 linux-aarch64'] = ('beta_6', {**A64, 'LARECOMP_EXPERIMENTAL_STAMP': '202611150529LL'})
 BUILDS['v0.6.0 other desktops'] = ('beta_6', {'LARECOMP_PLATFORM': Q('linux-x86_64'), 'LARECOMP_EXPERIMENTAL_UNTIL': '""',
                                               'LARECOMP_EXPERIMENTAL_STAMP': '0LL'})
-NIGHTLY_REV = 'origin/develop'  # (a nightly build's update check: develop's code with its stamp)
+NIGHTLY_REV = 'origin/develop'  # (a nightly build's update check when its own commit isn't here: develop's code)
 
 
-def nightly_build(stamp, commit):
-    return (NIGHTLY_REV, {**A64, 'LARECOMP_VERSION': Q(f'nightly-{stamp}-{commit}'), 'LARECOMP_TEST_OF': '""',
+def nightly_build(stamp, commit):  # (its own commit's code, with its stamp)
+    have = subprocess.run(['git', '-C', ROOT, 'cat-file', '-e', f'{commit}^{{commit}}'], capture_output=True).returncode == 0
+    return (commit if have else NIGHTLY_REV, {**A64, 'LARECOMP_VERSION': Q(f'nightly-{stamp}-{commit}'), 'LARECOMP_TEST_OF': '""',
                           'LARECOMP_EXPERIMENTAL_STAMP': '0LL', 'LARECOMP_NIGHTLY_STAMP': f'{stamp}LL'})
 
 
@@ -72,11 +76,13 @@ def release(tag, aarch64):
     return {'tag_name': tag, 'name': tag, 'prerelease': False, 'draft': False, 'assets': [{'name': n} for n in files]}
 
 
-def nightly_round(rels, stamp, commit):
+# prefixes: the file names' front (LAS.Recomp-, and ReAwakening- once nightlies are renamed: runtime/ui/update_tags.h
+# newest_rolling finds both from #894 on)
+def nightly_round(rels, stamp, commit, prefixes=('LAS.Recomp-',)):
     rels = copy.deepcopy(rels)
     for r in rels:
         if r['tag_name'] == 'nightly':
-            r['assets'] = [{'name': f'LAS.Recomp-nightly-{stamp}-{commit}-{p}'}
+            r['assets'] = [{'name': f'{pre}nightly-{stamp}-{commit}-{p}'} for pre in prefixes
                            for p in PLATS + ['linux-aarch64.AppImage', 'windows-arm64.zip', 'windows.zip']]  # (+ the handover copy)
     return rels
 
@@ -90,7 +96,7 @@ def main():
         live = json.load(urllib.request.urlopen(rq, timeout=30))
     # the linux-aarch64 nightly there now: what a release's linux-aarch64 file is a copy of (release.yml)
     names = [a['name'] for r in live if r['tag_name'] == 'nightly' for a in r['assets']]
-    m = max((re.match(r'LAS\.Recomp-nightly-(\d{12})-([0-9a-f]{7})-linux-aarch64\.AppImage$', n) for n in names
+    m = max((re.match(r'(?:LAS\.Recomp|ReAwakening)-nightly-(\d{12})-([0-9a-f]{7})-linux-aarch64\.AppImage$', n) for n in names
              if n.endswith('-linux-aarch64.AppImage')), key=lambda m: m.group(1) if m else '', default=None)
     builds = dict(BUILDS)
     if m:
@@ -98,7 +104,7 @@ def main():
     # (the Experimental page holds nightly builds renamed for old experimental builds: v0.6.0 linux-aarch64 takes one)
     for r in live:
         for a in r['assets'] if r['tag_name'] == 'experimental' else []:
-            if e := re.match(r'LAS\.Recomp-experimental-(\d{12})-([0-9a-f]{7})-linux-aarch64\.AppImage$', a['name']):
+            if e := re.match(r'(?:LAS\.Recomp|ReAwakening)-experimental-(\d{12})-([0-9a-f]{7})-linux-aarch64\.AppImage$', a['name']):
                 builds[f'Experimental page file = nightly {e.group(1)}'] = nightly_build(e.group(1), e.group(2))
     exes = {n: build(f'b{i}', *b) for i, (n, b) in enumerate(builds.items())}
 
@@ -107,6 +113,8 @@ def main():
     scen['+ v0.6.1 (aarch64 file = nightly copy)'] = [release('v0.6.1', True)] + live
     scen['+ a newer nightly round'] = nightly_round(scen['+ v0.6.1 (aarch64 file = nightly copy)'], later, 'abcdef0')
     scen['+ v0.6.2 with no aarch64 file'] = [release('v0.6.2', False)] + scen['+ a newer nightly round']
+    scen['+ a newer nightly round, ReAwakening- names only'] = nightly_round(
+        scen['+ v0.6.1 (aarch64 file = nightly copy)'], later, 'abcdef0', ('ReAwakening-',))
     scen['+ Experimental release deleted'] = [r for r in scen['+ a newer nightly round'] if r['tag_name'] != 'experimental']
     for sn, rels in scen.items():
         fn = os.path.join(TMP, 'releases.json')
