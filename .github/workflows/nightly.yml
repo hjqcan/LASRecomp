@@ -83,7 +83,7 @@ jobs:
               echo
               echo "- macOS: \`macOS.dmg\`  - Windows: \`windows-x64.zip\`  - Windows on ARM: \`windows-arm64.zip\`"
               echo "- Linux: \`linux-x86_64.AppImage\`, \`linux-aarch64.AppImage\`; the same as a folder (no FUSE needed, e.g. in a Flatpak): \`linux-x86_64.tar.gz\`, \`linux-aarch64.tar.gz\`"
-              echo "- Android: \`android.apk\`, installed as its own app, LAS Recomp Nightly, beside the release one"
+              echo "- Android: \`android.apk\`, installed as its own app, ReAwakening Nightly, beside the release one"
               echo "- iPhone and iPad: \`iOS.laskit\`, made into the app with a nightly desktop build of the same date"
               # Changes: the pull requests merged since the previous round, newest round first, with the earlier
               # rounds' lists kept, so a player several nightlies behind sees everything in the start screen's update
@@ -174,7 +174,7 @@ jobs:
         run: make -j"$(sysctl -n hw.ncpu)" dmg
       - name: No game code
         run: |
-          A="build/LAS Recomp.app"
+          A="build/ReAwakening.app"
           bad=$(find "$A" -type d \( -name extracted -o -name 'generated*' -o -name exefs -o -name romfs \);
                 find "$A" -name '*.c' ! -path '*/zig/lib/*' ! -path '*/gamelib-src/gamelib_entry.c'; find "$A" -name 'lasgame*')
           [ -z "$bad" ] || { echo "::error::must not ship: $bad"; exit 1; }
@@ -314,14 +314,16 @@ jobs:
         run: tools/nightly_publish.sh build/dist/*-windows-x64.zip windows-x64.zip windows
       # Handover (from 2026-11, for 30 days, then remove this step): the same zip as -windows.zip too. Nightly builds
       # from before look for "-windows." in the file names (runtime/ui/update_tags.h): this one is how they see a
-      # newer round, update, and from then look for -windows-x64. The manifest names the -windows-x64 file.
+      # newer round, update, and from then look for -windows-x64. The manifest names the -windows-x64 file. Those
+      # builds are from before the ReAwakening rename too, so this copy only needs the LAS.Recomp- name.
       - name: Publish under the old name
         shell: bash
         env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
         run: |
           f=$(ls build/dist/*-windows-x64.zip)
-          cp "$f" "${f%-windows-x64.zip}-windows.zip"
-          tools/nightly_publish.sh "${f%-windows-x64.zip}-windows.zip" windows.zip -
+          old="build/dist/LAS.Recomp-$(basename "${f%-windows-x64.zip}" | sed 's/^[^-]*-//')-windows.zip"
+          cp "$f" "$old"
+          tools/nightly_publish.sh "$old" windows.zip -
 
   windows-arm64:
     needs: plan
@@ -430,7 +432,7 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
         run: tools/nightly_publish.sh build/dist/*-linux-${{ matrix.arch }}.tar.gz linux-${{ matrix.arch }}.tar.gz
 
-  # its own app (com.lasrecomp.android.nightly, "LAS Recomp Nightly"): installs beside the release app, with its own
+  # its own app (com.lasrecomp.android.nightly, "ReAwakening Nightly"): installs beside the release app, with its own
   # data; signed with the published APKs' key
   android:
     needs: plan
@@ -473,7 +475,7 @@ jobs:
           LARECOMP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           LARECOMP_VERSION_NAME: ${{ needs.plan.outputs.version }}
           LARECOMP_APPLICATION_ID: com.lasrecomp.android.nightly
-          LARECOMP_APP_LABEL: LAS Recomp Nightly
+          LARECOMP_APP_LABEL: ReAwakening Nightly
         run: |
           [ -n "$KEYSTORE_B64" ] && [ -n "$LARECOMP_KEYSTORE_PASSWORD" ] || { echo "::error::the signing key secrets are not set"; exit 1; }
           export LARECOMP_KEYSTORE=$RUNNER_TEMP/lasrecomp.keystore
@@ -487,7 +489,7 @@ jobs:
           APK=android/app/build/outputs/apk/release/app-release.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK"
           tools/check_apk.sh "$APK"
-          mkdir -p build/dist && cp "$APK" "build/dist/LAS Recomp-$VERSION-android.apk"
+          mkdir -p build/dist && cp "$APK" "build/dist/ReAwakening-$VERSION-android.apk"
       - name: Publish
         env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
         run: tools/nightly_publish.sh build/dist/*-android.apk android.apk

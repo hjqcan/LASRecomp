@@ -1,4 +1,4 @@
-# Building LAS Recomp on Windows (x86-64, and ARM64 experimental)
+# Building ReAwakening on Windows (x86-64, and ARM64 experimental)
 
 Status: part of main. Builds and runs the game on Vulkan (with your own game files); `make dist` packages the
 release zip.
@@ -38,7 +38,7 @@ Vulkan, shaderc DLLs).
 ## Package
     make deps-windows   # once: the LGPL FFmpeg the zip ships (build/deps-win; MSYS2's own FFmpeg is GPL)
     tools/fetch_zig.sh  # the compiler the start screen builds the game code with (build/zig)
-    make dist           # -> build/dist/LAS Recomp-<version>-windows-x64.zip (no game code inside)
+    make dist           # -> build/dist/ReAwakening-<version>-windows-x64.zip (no game code inside)
 
 The zip's `LAS Recomp/` folder holds `lasrecomp.exe` (icon from `docs/icon/icon.ico`, via windres),
 `zig/` and the MSYS2 DLLs. No installer: game files, saves, seeds and settings are kept next to the exe, so
@@ -55,7 +55,7 @@ above:
 
     make deps-windows
     tools/fetch_zig.sh  # (zig for aarch64-windows)
-    make dist           # -> build/dist/LAS Recomp-<version>-windows-arm64.zip
+    make dist           # -> build/dist/ReAwakening-<version>-windows-arm64.zip
 
 Everything in the zip is ARM64. AArch64 FP/SIMD instructions stay inline assembly (`--simd asm`), as on the Mac. The ARM64 zip is not part of the normal releases.
 It is built by `.github/workflows/nightly.yml` for the nightly page, and by `release.yml` test builds that name

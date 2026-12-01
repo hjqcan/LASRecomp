@@ -114,16 +114,16 @@ and the code patches, and `runtime/services/fs.c` builds the seed's game files f
 
 The generator's and the build's tables are C++ data files (`*_data.cpp`, `solve_data.cpp`, `room_data.cpp`): edit
 them directly. Some were generated once from LAS-Randomizer's YAML and Python (its logic, items, locations, enemies,
-assembled code patches), the rest are LAS Recomp's own (room catalog, entrances, pots, digs, hints, text).
+assembled code patches), the rest are ReAwakening's own (room catalog, entrances, pots, digs, hints, text).
 
 ## File formats
 
 `runtime/rando/fmt/`: the game's data files, read and written by the same code in the game and in `lasrando`.
 
 - `fixed_hash`, `leb` (rooms), `lvb` (level configs): ported from LAS-Randomizer (MIT, credited in each file).
-- `msbt` (messages): LAS Recomp's own.
+- `msbt` (messages): ReAwakening's own.
 - `gsheet` (data sheets), `sarc` (archives), `bfevfl` (event flows), `bntx` (texture banks, with merge, subset, rename
-  and pixel-copy operations): written for LAS Recomp from the format; they lay files out exactly as oead 1.3 / evfl 1.2 /
+  and pixel-copy operations): written for ReAwakening from the format; they lay files out exactly as oead 1.3 / evfl 1.2 /
   LAS's bundled BNTX editor do (GPL code: read for the layout only, no code copied).
 
 ## Random numbers
@@ -174,7 +174,7 @@ sums that Python rounds twice must not be fused into one multiply-add by the com
 
 ## History
 
-Seeds used to be made by the vendored LAS-Randomizer (Python) and LAS Recomp's own Python modules, which wrote changed
+Seeds used to be made by the vendored LAS-Randomizer (Python) and ReAwakening's own Python modules, which wrote changed
 game files into the seed folder. In November 2026 that moved to this design in six stages (seed record, file
 formats, applying seeds in memory, asset builds, the generator, generation in the app everywhere), each proven against
 the Python generator file for file, so every seed ID kept giving the same seed. The Python was then removed (the last

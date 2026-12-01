@@ -215,7 +215,7 @@ void plat_exec(char *const argv[]) { (void)argv; }  // (no exec on iOS: the call
 static atomic_int g_fatal_box;  // 1: on screen, 2: closed
 static void SDLCALL fatal_box(void *text) {
     atomic_store(&g_fatal_box, 1);
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "LAS Recomp", text, NULL);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ReAwakening", text, NULL);
     atomic_store(&g_fatal_box, 2);
 }
 void plat_fatal_notice(void) {

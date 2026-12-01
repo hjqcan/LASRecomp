@@ -63,7 +63,7 @@ COMPONENTS = [
                 '(sha256 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e)',
          packages=ALL,
          notes='Plays the game\'s movies. Shared libraries: avcodec, avformat, avutil, swscale (Windows: *.dll next to '
-               'lasrecomp.exe; macOS: LAS Recomp.app/Contents/Frameworks; Linux: usr/lib in the AppImage; Android: '
+               'lasrecomp.exe; macOS: ReAwakening.app/Contents/Frameworks; Linux: usr/lib in the AppImage; Android: '
                'lib/arm64-v8a in the .apk). iOS: linked into the app; `make deps-ios` and `make ipa` in LAS Recomp\'s '
                'repository relink it from the source above. Built unmodified from the source above with only the decoders the game '
                'uses; the exact configure lines are in tools/build_deps_windows.sh, tools/build_deps_macos.sh, '
@@ -103,6 +103,9 @@ COMPONENTS = [
     dict(id='baloo2', name='Baloo 2 font (SemiBold)', version='1.640', license='SIL Open Font License 1.1',
          source='https://github.com/EkType/Baloo2', packages=ALL,
          texts=[('OFL.txt', 'repo:third_party/fonts/Baloo2/OFL.txt')]),
+    dict(id='hylia-serif', name='Hylia Serif font (Beta)', version='0.009', license='Free, not for profit (no license file)',
+         source='https://artsyomni.com/hyliaserif', packages=ALL, notes='The start screen title. By Omni Jacala.',
+         texts=[('README.md', 'repo:third_party/fonts/HyliaSerif/README.md')]),
     dict(id='biz-udpgothic', name='BIZ UDPGothic font (Regular)', version='1.05 (Google Fonts)',
          license='SIL Open Font License 1.1', source='https://github.com/googlefonts/morisawa-biz-ud-gothic',
          packages=(L, A, I), texts=[('OFL.txt', 'repo:third_party/fonts/BIZUDPGothic/OFL.txt')]),
@@ -183,7 +186,7 @@ COMPONENTS = [
          texts=[('LICENSE', 'repo:third_party/rgbcx/LICENSE')]),
     dict(id='sparkle', name='Sparkle', version='2.10.1', license='MIT (its text also covers what Sparkle contains)',
          source='https://github.com/sparkle-project/Sparkle/releases/tag/2.10.1', packages=(M,),
-         notes='The macOS updater (LAS Recomp.app/Contents/Frameworks/Sparkle.framework).',
+         notes='The macOS updater (ReAwakening.app/Contents/Frameworks/Sparkle.framework).',
          texts=[('LICENSE', gh('sparkle-project/Sparkle', '2.10.1', 'LICENSE'))]),
     dict(id='mingw-runtime', name='Windows compiler runtime: libgcc, libstdc++ (GCC), winpthreads (mingw-w64)',
          version='GCC 16.2.0, mingw-w64 14.0.0 (MSYS2 UCRT64 packages)',
@@ -226,7 +229,7 @@ LAS Recomp's own code is under the MIT License (the LICENSE file). The release p
 software below. Each entry gives its version, its license, where its source code is, and which packages carry it:
 
   Windows  the Windows .zip (x64 and ARM64)
-  macOS    the macOS .dmg and the LAS Recomp.app inside it
+  macOS    the macOS .dmg and the ReAwakening.app inside it
   Linux    the Linux AppImages and .tar.gz (x86-64 and aarch64)
   Android  the Android .apk
   iOS      the iOS kit (.laskit) and the LAS Recomp.app inside it
@@ -425,7 +428,7 @@ def cmd_package(path):
         subprocess.run(['hdiutil', 'attach', '-readonly', '-nobrowse', '-mountpoint', mnt, path], check=True,
                        stdout=subprocess.DEVNULL)
         try:
-            r = check_dir(mnt, [NAME, f'LAS Recomp.app/Contents/Resources/{NAME}'])
+            r = check_dir(mnt, [NAME, f'ReAwakening.app/Contents/Resources/{NAME}'])
         finally:
             subprocess.run(['hdiutil', 'detach', mnt], check=False, stdout=subprocess.DEVNULL)
     elif base.endswith('.AppImage'):  # (runs it: on a machine of the AppImage's own arch)

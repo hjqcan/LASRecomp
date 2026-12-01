@@ -1,4 +1,4 @@
-# How LAS Recomp works
+# How ReAwakening works
 
 A one-page map of the code. CONTRIBUTING.md lists the files and how to build and test; this explains how the parts
 fit together. File names are on the current development branch.
@@ -68,7 +68,7 @@ translation tables per language.
 ## The randomizer
 
 Seeds are made in the app (`runtime/rando/solve/`: the item placement, a C++ port of the vendored LAS-Randomizer
-with LAS Recomp's additions - dungeon room shuffle, entrances, pots, bushes, digs, shops) and written as a seed record
+with ReAwakening's additions - dungeon room shuffle, entrances, pots, bushes, digs, shops) and written as a seed record
 (`seed.json`); the game files a seed changes are built from it in memory when the game reads them
 (`runtime/rando/apply/`). The runtime side (`runtime/rando.c`, `runtime/hle/`) loads the seed and handles what can't be
 done with data alone. More in [randomizer.md](randomizer.md).

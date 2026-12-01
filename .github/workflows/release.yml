@@ -153,7 +153,7 @@ jobs:
       # runtime sources)
       - name: No game code
         run: |
-          A="build/LAS Recomp.app"
+          A="build/ReAwakening.app"
           bad=$(find "$A" -type d \( -name extracted -o -name 'generated*' -o -name exefs -o -name romfs \);
                 find "$A" -name '*.c' ! -path '*/zig/lib/*' ! -path '*/gamelib-src/gamelib_entry.c'; find "$A" -name 'lasgame*')
           [ -z "$bad" ] || { echo "::error::must not ship: $bad"; exit 1; }
@@ -461,9 +461,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          # (the newest stamp: during a round nightly_publish.sh uploads the new file before it deletes the old one)
+          # (the newest stamp: during a round nightly_publish.sh uploads the new file before it deletes the old one;
+          # either name, ReAwakening- or the old LAS.Recomp-: sorted by the stamp)
           NAME=$(gh release view nightly --json assets -q '.assets[].name' |
-                 grep -E '^LAS\.Recomp-nightly-[0-9]{12}-[0-9a-f]{7}-linux-aarch64\.AppImage$' | sort | tail -1 || true)
+                 grep -E '^(LAS\.Recomp|ReAwakening)-nightly-[0-9]{12}-[0-9a-f]{7}-linux-aarch64\.AppImage$' | sort -t- -k3,3 | tail -1 || true)
           [ -n "$NAME" ] || { echo "::error::no linux-aarch64 AppImage on the nightly release"; exit 1; }
           STAMP=$(cut -d- -f3 <<< "$NAME"); COMMIT=$(cut -d- -f4 <<< "$NAME")
           mkdir -p dl build/dist
@@ -476,7 +477,7 @@ jobs:
           # (as the linux job's check)
           tools/linux/check_no_game_code.sh dl/squashfs-root
           python3 tools/notices.py package dl/squashfs-root  # (third-party notices, #868)
-          cp "dl/$NAME" "build/dist/LAS Recomp-$VERSION-linux-aarch64.AppImage"
+          cp "dl/$NAME" "build/dist/ReAwakening-$VERSION-linux-aarch64.AppImage"
           # the same round's tarball, when that nightly has one (nightlies from before the tarball don't: then the
           # release has no linux-aarch64 tarball, and says nothing of it)
           TNAME=${NAME%.AppImage}.tar.gz
@@ -488,7 +489,7 @@ jobs:
             grep -aq "nightly-$STAMP-$COMMIT" "dl/tar/LAS Recomp/usr/bin/lasrecomp" || { echo "::error::$TNAME is not nightly-$STAMP-$COMMIT inside"; exit 1; }
             tools/linux/check_no_game_code.sh "dl/tar/LAS Recomp"
             python3 tools/notices.py package "dl/tar/LAS Recomp"
-            cp "dl/$TNAME" "build/dist/LAS Recomp-$VERSION-linux-aarch64.tar.gz"
+            cp "dl/$TNAME" "build/dist/ReAwakening-$VERSION-linux-aarch64.tar.gz"
           else echo "::warning::no $TNAME on the nightly release: no linux-aarch64 tarball in this release"; fi
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           ls -la build/dist
@@ -556,7 +557,7 @@ jobs:
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK"
           tools/check_apk.sh "$APK"
           python3 tools/notices.py package "$APK"  # (third-party notices at its root, #868)
-          mkdir -p build/dist && cp "$APK" "build/dist/LAS Recomp-$VERSION-android.apk" && ls -la build/dist
+          mkdir -p build/dist && cp "$APK" "build/dist/ReAwakening-$VERSION-android.apk" && ls -la build/dist
       - uses: actions/upload-artifact@v4
         with:
           name: android
@@ -645,7 +646,7 @@ jobs:
             gh release view "$TAG" --json url,assets -q '.url, (.assets[] | "\(.name) \(.size)")'
             exit 0
           fi
-          # (GitHub stores asset names with dots for spaces: LAS.Recomp-<version>-...)
+          # (GitHub stores asset names with dots for spaces: ReAwakening-<version>-...)
           {
             echo "Release notes: (to be written)"
             echo
